@@ -187,7 +187,7 @@
 
 - `studio save` 和 `studio publish` 由 CLI 直接执行，都要求 `--source-place`，复用 `src/studio/mcp.ts` 的 Windows 官方 Studio MCP。命令注册：`src/cli/commands/studio-release.ts`。
 - 保存：`src/studio/save.ts`，使用一次 `save_place` 的确切云端版本回执，最多等 30 秒。可选 `--title` 只写新版本，凭写入回执确认，省去历史回读；`NotNeeded` 时不改旧版本。权限 `studio-save-title`。独立的版本历史和带详情的备注命令仍在 `src/universes/place-versions.ts`。
-- 发布：`src/studio/publish.ts`，显式 `--universe` 与 `--place <ids...>`，串行发布 Edit 会话当前内容，选中 Root 最后发。按目标日志及并行云端版本回读确认，Studio 结束并恢复源会话后才能继续。单目标默认 300 秒，逐项返回状态和版本。无自动重发。权限 `studio-publish`；真实保存或发布需用户明确要求。
+- 发布：`src/studio/publish.ts`，显式 `--universe` 与 `--place <ids...>`，串行发布 Edit 会话当前内容。目标可以是源 Place，且必须属于源 Universe。选中 Root 时最后发布。按目标日志及并行云端版本回读确认，Studio 结束并恢复源会话后才能继续。单目标默认 300 秒，逐项返回状态和版本。无自动重发。权限 `studio-publish`；真实保存或发布需用户明确要求。
 - 离线验证：`tests/place-versions.test.ts`、`tests/studio-release.test.ts`。
 
 ## 游戏活动

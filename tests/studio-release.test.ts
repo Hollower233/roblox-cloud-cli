@@ -70,7 +70,12 @@ test('skips titles for a clean save and retains the saved version if a title req
   assert.equal(writes, 1);
 });
 
-async function publishFixture(outcomes: Record<string, 'failed' | 'completed' | 'pending'>, timeoutMs: number) {
+async function publishFixture(
+  outcomes: Record<string, 'failed' | 'completed' | 'pending' | 'cloud-only' | 'overlap'>,
+  timeoutMs: number,
+  targetUniverse = '789',
+  savedVersion: 'none' | 'published' | 'published-and-new' = 'none',
+) {
   const logDirectory = await mkdtemp(join(tmpdir(), 'rbx-studio-release-'));
   const log = join(logDirectory, 'fixture_Studio_test_last.log');
   await writeFile(log, 'previous run\n');
@@ -81,11 +86,16 @@ async function publishFixture(outcomes: Record<string, 'failed' | 'completed' | 
     apiKey: 'fixture', intervalMs: 0, retries: 0,
     fetch: async url => {
       const placeId = new URL(String(url)).pathname.split('/')[3]!;
+      const changed = verified.has(placeId);
+      const publishesSaved = placeId === '123' && savedVersion !== 'none';
+      const versions = publishesSaved
+        ? [...(changed && savedVersion === 'published-and-new' ? [{ version: '12', isPublished: true }] : []),
+          { version: '11', isPublished: changed }, { version: '10', isPublished: true }]
+        : [{ version: changed ? '12' : '11', isPublished: true }];
       return Response.json({
-        placeVersions: [{
-          version: verified.has(placeId) ? '12' : '11', title: null,
-          description: null, isPublished: true, createdTime: '2026-11-22T10:00:00Z',
-        }],
+        placeVersions: versions.map(version => ({
+          ...version, title: null, description: null, createdTime: '2026-11-22T10:00:00Z',
+        })),
         hasMore: false,
       });
     },
@@ -94,29 +104,38 @@ async function publishFixture(outcomes: Record<string, 'failed' | 'completed' | 
     if (code.startsWith('return { placeId')) {
       const placeId = recoveringFrom ?? '123';
       recoveringFrom = undefined;
-      return { placeId, universeId: placeId === '123' ? '456' : '789' };
+      return { placeId, universeId: placeId === '123' ? '456' : targetUniverse };
     }
     const sessionMarker = /RBX_PUBLISH_SESSION_[\w-]+/.exec(code)?.[0];
     if (sessionMarker) {
       await appendFile(log, `[FLog::Output] ${sessionMarker}\n`);
       return { ready: true };
     }
-    const target = /PublishAs\(789, (\d+),/.exec(code)?.[1];
+    const target = new RegExp(`PublishAs\\(${targetUniverse}, (\\d+),`).exec(code)?.[1];
     const marker = /(RBX_PUBLISH_[\w-]+)_BEGIN/.exec(code)?.[1];
     assert.ok(target && marker);
     submissions.push(target);
     if (outcomes[target] === 'failed') return { dispatched: false };
-    await appendFile(log, `[FLog::Output] ${marker}_BEGIN\npublishAs: currentUniverse=456 currentPlace=123 -> targetUniverse=789 targetPlace=${target} isPublish=1 (crossUniverse=1)\n`);
+    const request = `publishAs: currentUniverse=456 currentPlace=123 -> targetUniverse=${targetUniverse} targetPlace=${target} isPublish=1 (crossUniverse=${targetUniverse === '456' ? 0 : 1})\n`;
+    await appendFile(log, `[FLog::Output] ${marker}_BEGIN\n${request}`);
+    if (target === '123') {
+      verified.add(target);
+      if (outcomes[target] === 'overlap') await appendFile(log, request);
+      if (outcomes[target] !== 'cloud-only') {
+        await appendFile(log, `[FLog::Output] ${marker}_EVENT_true\n[FLog::StudioPublishStatusLabel] Publish succeeded for placeId ${target}; marking as published\n`);
+      }
+      return { dispatched: true };
+    }
     if (outcomes[target] === 'completed') {
       verified.add(target);
       recoveringFrom = target;
-      await appendFile(log, `[FLog::Output] ${marker}_EVENT_true\nPublishToDifferentGame srcPlaceId=123, dstPlaceId=${target}, srcUniverse=456, dstUniverse=789\n`);
+      await appendFile(log, `[FLog::Output] ${marker}_EVENT_true\nPublishToDifferentGame srcPlaceId=123, dstPlaceId=${target}, srcUniverse=456, dstUniverse=${targetUniverse}\n`);
     }
     return { dispatched: true };
   };
   try {
     const { results } = await publishStudioPlaces(http, execute, {
-      sourcePlace: '123', targetUniverse: '789', group: '0', targets: Object.keys(outcomes),
+      sourcePlace: '123', targetUniverse, group: '0', targets: Object.keys(outcomes),
       timeoutMs, signal: new AbortController().signal, logDirectory,
     });
     return { results, submissions };
@@ -137,4 +156,39 @@ test('reports a pending first request and leaves subsequent Places untouched', a
   assert.deepEqual(results.map(row => [row.state, row.error?.code]), [
     ['unknown', 'PUBLISH_UNVERIFIED'], ['not_started', 'STUDIO_PUBLISH_PENDING'],
   ]);
+});
+
+test('verifies an in-place Publish As with a Place-specific Studio success and the new live version', async () => {
+  const { results, submissions } = await publishFixture({ 123: 'completed' }, 2_000, '456');
+  assert.deepEqual(submissions, ['123']);
+  assert.equal(results[0]?.state, 'published');
+  assert.equal(results[0]?.version, '12');
+  assert.equal(results[0]?.confirmation, 'studio_log_and_cloud');
+});
+
+test('verifies an in-place Publish As that publishes the already saved version', async () => {
+  const { results, submissions } = await publishFixture({ 123: 'completed' }, 2_000, '456', 'published');
+  assert.deepEqual(submissions, ['123']);
+  assert.equal(results[0]?.baselineVersion, '11');
+  assert.equal(results[0]?.state, 'published');
+  assert.equal(results[0]?.version, '11');
+});
+
+test('cannot attribute two cloud version changes to one in-place Publish As', async () => {
+  const { results } = await publishFixture({ 123: 'completed' }, 2_000, '456', 'published-and-new');
+  assert.equal(results[0]?.state, 'unknown');
+  assert.equal(results[0]?.error?.code, 'PUBLISH_VERSION_AMBIGUOUS');
+});
+
+test('reports an in-place cloud version advance without Studio completion as unknown', async () => {
+  const { results } = await publishFixture({ 123: 'cloud-only' }, 1_500, '456');
+  assert.equal(results[0]?.observedPublishedVersion, '12');
+  assert.equal(results[0]?.state, 'unknown');
+  assert.equal(results[0]?.error?.code, 'PUBLISH_UNVERIFIED');
+});
+
+test('rejects overlapping in-place Publish As requests', async () => {
+  const { results } = await publishFixture({ 123: 'overlap' }, 2_000, '456');
+  assert.equal(results[0]?.state, 'unknown');
+  assert.equal(results[0]?.error?.code, 'STUDIO_PUBLISH_OVERLAP');
 });

@@ -138,12 +138,16 @@ async function publishPlace(
 ): Promise<boolean> {
   const { targetUniverse, group, signal, timeoutMs } = options;
   const { placeId } = result;
+  const samePlace = source.placeId === placeId && source.universeId === targetUniverse;
   const expires = Date.now() + timeoutMs;
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  let baselineWasUnpublished = false;
   try {
     const baseline = await listPlaceVersions(http, placeId, undefined, deadline);
-    result.baselineVersion = baseline.versions.reduce((latest, row) =>
-      BigInt(row.version) > BigInt(latest) ? row.version : latest, '0');
+    const latest = baseline.versions.reduce<(typeof baseline.versions)[number] | undefined>((head, row) =>
+      !head || BigInt(row.version) > BigInt(head.version) ? row : head, undefined);
+    result.baselineVersion = latest?.version ?? '0';
+    baselineWasUnpublished = latest?.isPublished === false;
   } catch (error) {
     result.error = errorInfo(error);
     return true;
@@ -152,6 +156,7 @@ async function publishPlace(
   const marker = 'RBX_PUBLISH_' + randomUUID();
   const request = `publishAs: currentUniverse=${source.universeId} currentPlace=${source.placeId} -> targetUniverse=${targetUniverse} targetPlace=${placeId} isPublish=1`;
   const complete = `PublishToDifferentGame srcPlaceId=${source.placeId}, dstPlaceId=${placeId}, srcUniverse=${source.universeId}, dstUniverse=${targetUniverse}`;
+  const samePlaceComplete = `[FLog::StudioPublishStatusLabel] Publish succeeded for placeId ${placeId};`;
   const started = Date.now();
   let dispatched: boolean | undefined;
   let sourceMismatch = false;
@@ -168,6 +173,8 @@ async function publishPlace(
   const stopReadback = new AbortController();
   const readSignal = AbortSignal.any([deadline, stopReadback.signal]);
   const nextVersion = BigInt(result.baselineVersion) + 1n;
+  const canPublishBaseline = samePlace && baselineWasUnpublished;
+  let baselineBecamePublished = false;
   let readError: Failure | undefined;
   const readback = async () => {
     await delay(750, undefined, { signal: readSignal });
@@ -175,7 +182,9 @@ async function publishPlace(
       try {
         const page = await listPlaceVersions(http, placeId, undefined, readSignal);
         const latest = page.versions.find(row => row.isPublished);
-        if (latest && BigInt(latest.version) >= nextVersion) {
+        baselineBecamePublished = canPublishBaseline
+          && page.versions.some(row => row.version === result.baselineVersion && row.isPublished);
+        if (latest && (BigInt(latest.version) >= nextVersion || baselineBecamePublished)) {
           result.observedPublishedVersion = latest.version;
           result.cloudObservedMs = Date.now() - started;
           return;
@@ -198,10 +207,12 @@ async function publishPlace(
         if (line.endsWith(marker + '_BEGIN')) afterMarker = true;
         if (!afterMarker) continue;
         if (line.includes('publishAs: currentUniverse=')) {
-          if (line.includes(request)) matchingRequests++;
+          if (line.endsWith(request) || line.includes(request + ' ')) matchingRequests++;
           else otherRequest = true;
         }
-        if (matchingRequests === 1 && (line.endsWith(complete) || line.includes(complete + ' '))) {
+        const completed = samePlace ? line.includes(samePlaceComplete)
+          : line.endsWith(complete) || line.includes(complete + ' ');
+        if (matchingRequests === 1 && completed) {
           targetComplete = true;
           result.targetLogMs ??= Date.now() - started;
         }
@@ -225,12 +236,13 @@ async function publishPlace(
         break;
       }
       if (targetComplete && result.observedPublishedVersion) {
-        if (BigInt(result.observedPublishedVersion) === nextVersion) {
+        const expectedVersion = baselineBecamePublished ? result.baselineVersion : nextVersion.toString();
+        if (result.observedPublishedVersion === expectedVersion) {
           result.state = 'published';
           result.version = result.observedPublishedVersion;
           result.confirmation = 'studio_log_and_cloud';
         } else {
-          result.error = { code: 'PUBLISH_VERSION_AMBIGUOUS', message: 'More than one cloud version advanced beyond the baseline.' };
+          result.error = { code: 'PUBLISH_VERSION_AMBIGUOUS', message: 'Multiple cloud versions changed during the publish.' };
         }
         break;
       }
@@ -263,7 +275,9 @@ export async function publishStudioPlaces(http: HttpClient, execute: Execute, op
   }
   const source = getSource(await readSource(execute));
   if (source.placeId !== id(options.sourcePlace)) throw new AppError('STUDIO_NOT_FOUND', 'The selected Studio session has a different source Place.');
-  if (options.targets.includes(source.placeId)) throw new AppError('ARGUMENT_ERROR', 'Choose destination Places other than the source Place.');
+  if (options.targets.includes(source.placeId) && options.targetUniverse !== source.universeId) {
+    throw new AppError('ARGUMENT_ERROR', 'The source Place must be published to its own universe.');
+  }
   const results = options.targets.map<StudioPublishResult>(placeId => ({ placeId, state: 'not_started' }));
   const started = Date.now();
   const tail = await openStudioLog(options.logDirectory, execute, options.signal);

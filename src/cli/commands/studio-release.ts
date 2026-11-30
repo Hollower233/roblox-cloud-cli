@@ -53,8 +53,8 @@ export function registerStudioRelease(studio: Command, context: CommandContext, 
     .option('--timeout <seconds>', 'Verification deadline per Place (maximum 300 seconds)', (value: string) => Number(id(value)), 300)
     .action(async (options: { sourcePlace: string; universe: string; place: string[]; timeout: number }) => {
       const targets = options.place.map(id);
-      if (new Set(targets).size !== targets.length || targets.includes(options.sourcePlace) || options.timeout > 300) {
-        throw new AppError('ARGUMENT_ERROR', 'Provide distinct destination Places other than the source and a timeout of at most 300 seconds.');
+      if (new Set(targets).size !== targets.length || options.timeout > 300) {
+        throw new AppError('ARGUMENT_ERROR', 'Provide distinct destination Places and a timeout of at most 300 seconds.');
       }
       const directory = studioDirectory();
       const { universeId, http } = await context.universe(options.universe);
