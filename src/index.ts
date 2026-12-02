@@ -16,6 +16,8 @@ export { downloadAsset, downloadAssetImage, parseAssetId } from './assets/downlo
 export type { AssetDownloadOptions } from './assets/download.js';
 export { getAssetOperation, uploadAssetImage } from './assets/upload.js';
 export type { AssetUploadOptions } from './assets/upload.js';
+export { grantAssetUse } from './assets/grant.js';
+export type { AssetGrantOptions, AssetGrantItem, AssetGrantReceipt } from './assets/grant.js';
 export { clearAssetCache } from './cache/assets.js';
 export type { AssetCacheOptions, AssetCacheResult, CacheProcess, CacheTargetResult } from './cache/assets.js';
 export type { HttpOptions } from './transport/http-client.js';

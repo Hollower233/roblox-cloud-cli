@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { grantAssetUse } from '../../assets/grant.js';
 import { Option, type Command } from 'commander';
 import { getAssetOperation, uploadAssetImage, type AssetUploadOptions } from '../../assets/upload.js';
 import { AppError, id } from '../../core/errors.js';
@@ -15,6 +16,15 @@ interface UploadFlags {
 }
 
 export function registerAssetUploads(asset: Command, context: CommandContext): void {
+  asset.command('grant <asset-ids...>').description('Permanently grant an experience Use permission for Roblox assets')
+    .requiredOption('--universe <id>', 'Target Universe ID', id)
+    .option('--dry-run', 'Validate and preview locally without granting permissions')
+    .action(async (assetIds: string[], flags: { universe: string; dryRun?: boolean }) => {
+      const options = { universeId: flags.universe, assetIds, dryRun: flags.dryRun, signal: context.signal };
+      const http = flags.dryRun ? new HttpClient() : (await context.connection()).http;
+      context.receipt(await grantAssetUse(http, options));
+    });
+
   asset.command('upload <path>').description('Upload a PNG/JPEG as a creator-owned Image or Decal')
     .addOption(new Option('--type <type>', 'Asset type').choices(['image', 'decal']).default('image'))
     .requiredOption('--name <text>', 'Roblox asset display name')

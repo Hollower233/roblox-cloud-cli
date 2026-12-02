@@ -206,6 +206,20 @@ rbx asset operation <operation-id>
 
 `verified` 表示创建操作已返回素材 ID。输出中的 `response.assetUri` 可填入 `ImageLabel.Image`；`response.moderationState` 单独显示 Roblox 返回的审核状态，实际加载还取决于审核和素材访问权限。SDK 导出 `uploadAssetImage` 和 `getAssetOperation`；实际上传须提供 `backupDirectory`。 [Roblox Assets 上传指南](https://create.roblox.com/docs/cloud/guides/usage-assets)
 
+## 授予素材使用权限
+
+```powershell
+rbx asset grant 123456 rbxassetid://234567 --universe 345678 --dry-run
+rbx --json asset grant 123456 rbxassetid://234567 --universe 345678
+rbx auth check --for asset-grant
+```
+
+每次向一个体验授予一项或多项素材的 `Use` 权限。传入数字 Universe ID 和一个或多个素材 ID，支持 `rbxassetid://` 写法并去重。支持动画、音频、图片、Decal、网格、模型和视频等官方允许的素材类型。体验授权是永久的。`--dry-run` 在本地校验和展示请求，无需凭证。
+
+提交使用 Open Cloud API Key，需 `asset-permissions:write`。Roblox 校验调用身份对素材与体验的权限。`results` 按输入顺序报告 `granted`、`failed`（附 API 错误码）或 `unconfirmed`。所有素材获 Roblox 回执确认时退出码为 0，批次中有失败或未确认时为 3。收到权限拒绝时为 5。写请求不自动重试。回执确认的是授权，素材实际加载可在目标体验中验证。
+
+SDK 导出 `grantAssetUse`。[Roblox 授权说明](https://create.roblox.com/docs/projects/assets/privacy#to-games) · [官方 API 定义](https://github.com/Roblox/creator-docs/blob/main/content/en-us/reference/cloud/asset-permissions-api/v1.json)
+
 ## 下载素材
 
 ```powershell

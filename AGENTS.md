@@ -79,6 +79,12 @@
 - 命令入口：`src/cli/main.ts`；SDK 导出：`src/index.ts`。
 - 离线验证：`tests/asset-download.test.ts`；素材保存在用户指定路径或当前目录，默认以素材 ID 命名。
 
+## 素材使用权限
+
+- `src/assets/grant.ts` 实现向单个体验批量授予素材 `Use` 权限。CLI 为 `asset grant <asset-ids...> --universe <id> [--dry-run]`（`src/cli/commands/assets.ts`），SDK 导出 `grantAssetUse`。
+- Open Cloud Key 需 `asset-permissions:write`，由 Roblox 校验实际访问权。体验授权是永久的。逐素材核对 API 回执，部分失败或未确认退出码 3。写请求不自动重发。
+- 离线验证见 `tests/asset-grant.test.ts`。
+
 ## 玩家清档
 
 - 批量清档模块：`src/profiles/clear.ts`；底层存档读写：`src/datastores/entries.ts`。

@@ -20,6 +20,7 @@ const requirements: Record<string, [string, PermissionTarget]> = {
   'universe.ordered-data-store.scope.entry': ['Ordered Data Stores', 'universe'],
   'universe-datastores.objects': ['Data Stores / Objects', 'universe-datastore'],
   'universe-datastores.versions': ['Data Stores / Versions', 'universe-datastore'],
+  'asset-permissions': ['Asset Permissions', 'creator'],
   'developer-product': ['Developer Products', 'universe'], group: ['Groups', 'none'], asset: ['Assets', 'creator'],
 };
 function feature(featureId: string, description: string, commands: string[], scopes: string[], notes: string[] = []): PermissionFeature {
@@ -80,6 +81,8 @@ const features: PermissionFeature[] = [
   feature('group-write', '添加或移除群组角色', ['group role grant', 'group role revoke'], ['group:read', 'group:write']),
   feature('asset-download', '下载素材原图或音频', ['asset download'], ['legacy-asset:manage'], ['下载目标素材的实际访问权仍由 Roblox 校验。']),
   feature('asset-upload', '上传图片素材', ['asset upload'], ['asset:read', 'asset:write'], ['素材归属由指定的 User 或 Group 决定；实际创建权限由 Roblox 校验。']),
+  feature('asset-grant', '向体验授予素材使用权限', ['asset grant'], ['asset-permissions:write'],
+    ['素材与目标体验的实际管理权限由 Roblox 校验。体验授权是永久的。']),
   feature('asset-operation', '查询素材上传操作', ['asset operation'], ['asset:read']),
   feature('icon-generate', '获取当前图标并合成倒计时', ['icon generate'], [...iconRead, 'legacy-asset:manage']),
   feature('icon-countdown', '自动生成并运行图标倒计时', ['icon countdown', 'icon now', 'icon restore', 'icon resume'], [...iconWrite, 'legacy-asset:manage'], ['旧文件夹模式不下载底图，无需 legacy-asset:manage。素材的 Owner 范围需要单独核实。']),
