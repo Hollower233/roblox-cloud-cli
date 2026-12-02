@@ -69,6 +69,11 @@
 - 本地：`icon-countdown/tasks/`、`generated/`、`generated-assets/`、`locks/`；不提交真实素材与账号结果。
 - 离线：`tests/icon-tasks.test.ts`；显式真实写测试：`scripts/icon-tasks-smoke.ts`，环境变量 `RBX_LIVE_GENERATED_ICON_UNIVERSE`，命令 `npm run test:live:icons`。
 
+## 群组素材查询
+
+- `src/assets/list.ts` 通过 Roblox 会话只读查询群组发布的单类素材。CLI 为 `asset list --group <id> --type <type> [--archived]`（`src/cli/commands/assets.ts`），SDK 导出 `listGroupAssets` 和 `groupAssetTypes`。
+- 自动翻页并拒绝循环游标，素材 ID 保留十进制字符串。默认查未归档素材。会话 Cookie 仅发送到白名单中的查询端点，群组权限由 Roblox 校验。离线验证：`tests/asset-list.test.ts`。
+
 ## 图片素材上传与素材下载
 
 - 通用 PNG/JPEG 上传：`src/assets/upload.ts`；异步提交、查询与回执：`src/assets/operations.ts`，活动图片复用该流程。CLI：`src/cli/commands/assets.ts`，命令 `asset upload/operation`；SDK：`uploadAssetImage/getAssetOperation`。

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { grantAssetUse } from '../../assets/grant.js';
 import { Option, type Command } from 'commander';
+import { groupAssetTypes, listGroupAssets, type GroupAssetType } from '../../assets/list.js';
 import { getAssetOperation, uploadAssetImage, type AssetUploadOptions } from '../../assets/upload.js';
 import { AppError, id } from '../../core/errors.js';
 import { HttpClient } from '../../transport/http-client.js';
@@ -16,6 +17,17 @@ interface UploadFlags {
 }
 
 export function registerAssetUploads(asset: Command, context: CommandContext): void {
+  asset.command('list').description('List published assets of one type owned by a Roblox group')
+    .requiredOption('--group <id>', 'Creator group ID', id)
+    .addOption(new Option('--type <type>', 'Asset type').choices(Object.keys(groupAssetTypes)).makeOptionMandatory())
+    .option('--archived', 'List archived assets')
+    .action(async (flags: { group: string; type: GroupAssetType; archived?: boolean }) => {
+      const { http } = await context.connection('cookie');
+      const archived = flags.archived ?? false;
+      const assets = await listGroupAssets(http, { groupId: flags.group, type: flags.type, archived, signal: context.signal });
+      context.output({ groupId: flags.group, type: flags.type, archived, count: assets.length, assets });
+    });
+
   asset.command('grant <asset-ids...>').description('Permanently grant an experience Use permission for Roblox assets')
     .requiredOption('--universe <id>', 'Target Universe ID', id)
     .option('--dry-run', 'Validate and preview locally without granting permissions')

@@ -189,6 +189,17 @@ npm run test:live
 - [Universe 接口](https://create.roblox.com/docs/cloud/reference/features/universes)
 - [官方 OpenAPI 定义](https://github.com/Roblox/creator-docs/blob/main/content/en-us/reference/cloud/openapi.json)
 
+## 查询群组素材
+
+```powershell
+rbx asset list --group 123456 --type animation
+rbx --json asset list --group 123456 --type animation --archived
+```
+
+使用 `rbx auth cookie set` 配置有群组素材查看权限的 Roblox 会话。按群组 ID 和单一素材类型查询该群组发布的素材。可选类型为 `animation`、`audio`、`decal`、`image`、`mesh`、`meshpart`、`model`、`plugin`、`video`，实际访问由 Roblox 校验。默认列出未归档素材，`--archived` 查询已归档素材。
+
+自动读完分页，返回 `count` 和 `assets`，每项包含字符串 `assetId` 和 `name`。分页出错时返回错误。会话缺失或失效退出码 4，权限不足退出码 5。SDK 导出 `listGroupAssets` 和 `groupAssetTypes`。 [Roblox ItemConfiguration API](https://create.roblox.com/docs/cloud/reference/domains/itemconfiguration.md)
+
 ## 上传图片素材
 
 ```powershell

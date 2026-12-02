@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError } from '../core/errors.js';
 import { validateRobloxCookie } from '../auth/credentials.js';
 
-const hosts = new Set(['apis.roblox.com', 'games.roblox.com', 'groups.roblox.com', 'users.roblox.com', 'develop.roblox.com','locale.roblox.com', 'gameinternationalization.roblox.com']);
+const hosts = new Set(['apis.roblox.com', 'games.roblox.com', 'groups.roblox.com', 'users.roblox.com', 'develop.roblox.com','locale.roblox.com', 'gameinternationalization.roblox.com', 'itemconfiguration.roblox.com']);
 export interface HttpOptions {
   apiKey?: string; robloxCookie?: string; fetch?: typeof fetch; intervalMs?: number; timeoutMs?: number;
   retries?: number; signal?: AbortSignal; sleep?: (ms: number) => Promise<void>;
@@ -41,6 +41,8 @@ export class HttpClient {
       ? /^\/experience-subscriptions\/v1\/experiences\/[1-9]\d*\/experience-subscriptions(?:\/([1-9]\d{0,127})(?:\/(activate|upload-image))?)?$/.exec(target.pathname)
       : null;
     const subscriptionList = subscription !== null && !subscription[1] && method === 'GET';
+    const groupAssetList = options.cookieAuth && target.host === 'itemconfiguration.roblox.com'
+      && target.pathname === '/v1/creations/get-assets' && method === 'GET' && validGroupAssetListQuery(target.searchParams);
     if (options.cookieAuth) {
       const placeConfiguration = target.host === 'develop.roblox.com' && /^\/v2\/places\/[1-9]\d*$/.test(target.pathname)
         && (method === 'GET' || method === 'PATCH');
@@ -56,8 +58,8 @@ export class HttpClient {
         || (subscription[2] === 'upload-image' && method === 'POST' && options.form !== undefined
           && options.body === undefined && options.rawBody === undefined)
       );
-      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation)
-        || (target.search && (!subscriptionList || !validSubscriptionListQuery(target.searchParams)))
+      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList)
+        || (target.search && !groupAssetList && (!subscriptionList || !validSubscriptionListQuery(target.searchParams)))
         || target.hash || options.auth || options.rawResponse || options.validationDetails) {
         throw new AppError('ARGUMENT_ERROR', 'Cookie authentication is limited to supported Roblox endpoints.');
       }
@@ -135,7 +137,14 @@ export class HttpClient {
           await response.body?.cancel();
           return undefined as T;
         }
-        try { return await response.json() as T; }
+        try {
+          if (groupAssetList) {
+            // Read numeric asset IDs from the original JSON to preserve 64-bit IDs.
+            return JSON.parse(await response.text(), (key, value, context?: { source?: string }) =>
+              key === 'assetId' && typeof value === 'number' ? context?.source ?? value : value) as T;
+          }
+          return await response.json() as T;
+        }
         catch { throw new AppError('INVALID_RESPONSE', 'Roblox returned invalid JSON.'); }
       } catch (error) {
         if (cancellation?.aborted) throw new AppError('CANCELLED', 'Operation cancelled.');
@@ -146,6 +155,14 @@ export class HttpClient {
       }
     }
   }
+}
+
+function validGroupAssetListQuery(query: URLSearchParams): boolean {
+  const cursors = query.getAll('cursor');
+  return query.size === 4 + cursors.length && cursors.length <= 1
+    && /^[1-9]\d*$/.test(query.get('groupId') ?? '') && /^[1-9]\d*$/.test(query.get('assetType') ?? '')
+    && /^(true|false)$/.test(query.get('isArchived') ?? '') && /^(10|25|50|100)$/.test(query.get('limit') ?? '')
+    && cursors.every(cursor => cursor.length > 0 && cursor.length <= 4096);
 }
 
 function validSubscriptionListQuery(query: URLSearchParams): boolean {

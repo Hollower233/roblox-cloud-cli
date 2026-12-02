@@ -10,7 +10,7 @@ import { clean, emit } from './output.js';
 import type { WriteReceipt } from '../cloud/common.js';
 
 export interface CommandContext {
-  connection(): Promise<{ local: LocalStore; http: HttpClient }>;
+  connection(auth?: 'apiKey' | 'cookie'): Promise<{ local: LocalStore; http: HttpClient }>;
   universe(input: string, auth?: 'apiKey' | 'cookie' | 'both' | 'none'): Promise<{ local: LocalStore; universeId: string; http: HttpClient }>;
   output(data: unknown): void;
   receipt(result: WriteReceipt): void;
@@ -22,8 +22,12 @@ export async function readJsonFile(path: string): Promise<unknown> {
 }
 export function commandContext(program: Command, signal: AbortSignal): CommandContext {
   const json = () => Boolean(program.opts().json);
-  const connection = async () => {
+  const connection = async (auth: 'apiKey' | 'cookie' = 'apiKey') => {
     const local = new LocalStore(resolve(program.opts().home ?? defaultHome()));
+    if (auth === 'cookie') {
+      const robloxCookie = await new CredentialStore(local.home, robloxCookieCredential).get();
+      return { local, http: new HttpClient({ robloxCookie, signal }) };
+    }
     return { local, http: new HttpClient({ apiKey: await new CredentialStore(local.home).get(), signal }) };
   };
   return {
