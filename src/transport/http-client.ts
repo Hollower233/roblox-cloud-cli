@@ -43,6 +43,10 @@ export class HttpClient {
     const subscriptionList = subscription !== null && !subscription[1] && method === 'GET';
     const groupAssetList = options.cookieAuth && target.host === 'itemconfiguration.roblox.com'
       && target.pathname === '/v1/creations/get-assets' && method === 'GET' && validGroupAssetListQuery(target.searchParams);
+    const keyManagement = options.cookieAuth && target.host === 'apis.roblox.com'
+      && target.pathname.startsWith('/cloud-authentication/v1/');
+    const deleteKey = keyManagement && method === 'DELETE'
+      && /^\/cloud-authentication\/v1\/apiKey\/[A-Za-z0-9_-]{1,150}$/.test(target.pathname) && !hasBody;
     if (options.cookieAuth) {
       const placeConfiguration = target.host === 'develop.roblox.com' && /^\/v2\/places\/[1-9]\d*$/.test(target.pathname)
         && (method === 'GET' || method === 'PATCH');
@@ -51,6 +55,13 @@ export class HttpClient {
         && options.body !== undefined && options.rawBody === undefined && options.form === undefined;
       const subscriptionUser = target.host === 'users.roblox.com' && target.pathname === '/v1/users/authenticated' && method === 'GET';
       const jsonBody = options.body !== undefined && options.rawBody === undefined && options.form === undefined;
+      const keyOperation = keyManagement && (
+        (target.pathname === '/cloud-authentication/v1/apiKeys' && method === 'POST' && jsonBody)
+        || (target.pathname === '/cloud-authentication/v1/apiKey' && (method === 'POST' || method === 'PATCH') && jsonBody)
+        || (method === 'GET' && !hasBody && /^\/cloud-authentication\/v1\/(scopes|apiKey\/[A-Za-z0-9_-]{1,150})$/.test(target.pathname))
+        || (method === 'POST' && !hasBody && /^\/cloud-authentication\/v1\/apiKey\/[A-Za-z0-9_-]{1,150}\/regenerate$/.test(target.pathname))
+        || deleteKey
+      );
       const subscriptionOperation = subscription !== null && (
         (!subscription[2] && method === 'GET')
         || (!subscription[2] && method === (subscription[1] ? 'PATCH' : 'POST') && jsonBody)
@@ -58,7 +69,7 @@ export class HttpClient {
         || (subscription[2] === 'upload-image' && method === 'POST' && options.form !== undefined
           && options.body === undefined && options.rawBody === undefined)
       );
-      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList)
+      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList && !keyOperation)
         || (target.search && !groupAssetList && (!subscriptionList || !validSubscriptionListQuery(target.searchParams)))
         || target.hash || options.auth || options.rawResponse || options.validationDetails) {
         throw new AppError('ARGUMENT_ERROR', 'Cookie authentication is limited to supported Roblox endpoints.');
@@ -133,7 +144,7 @@ export class HttpClient {
           throw new AppError(code, `Roblox ${target.pathname} returned HTTP ${response.status}.${validation}`, response.status);
         }
         if (options.rawResponse) return { status: response.status, text: await response.text(), headers: Object.fromEntries(response.headers) } as T;
-        if (removePlace) {
+        if (removePlace || deleteKey) {
           await response.body?.cancel();
           return undefined as T;
         }

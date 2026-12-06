@@ -1,4 +1,6 @@
 export { HttpClient } from './transport/http-client.js';
+export { ApiKeyManager, managedKeyId, parseApiKeySettings } from './auth/managed-keys.js';
+export type { ApiKeyGrant, ApiKeySettings, ManagedApiKey, ApiKeyWriteOptions, ApiKeySecretOptions, ApiKeyWriteResult } from './auth/managed-keys.js';
 export { ConfigRepository, parseConfigEntries } from './configs/repository.js';
 export type { ConfigEntries, DeploymentStrategy } from './configs/repository.js';
 export { Experiments, parseExperimentDefinition } from './experiments/experiments.js';

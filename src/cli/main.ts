@@ -4,6 +4,7 @@ import { commandContext } from './context.js';
 import { registerAssetUploads } from './commands/assets.js';
 import { registerConfigs } from './commands/configs.js';
 import { registerAuthPermissions } from './commands/auth-permissions.js';
+import { registerAuthKeys } from './commands/auth-keys.js';
 import { registerPlaces } from './commands/places.js';
 import { registerStudioRelease } from './commands/studio-release.js';
 import { registerStudioScreenshot } from './commands/studio-screenshot.js';
@@ -30,6 +31,7 @@ import { clearProfiles } from '../profiles/clear.js';
 import { profileHistory } from '../profiles/history.js';
 import { UserRestrictions, banBody } from '../moderation/restrictions.js';
 import { CredentialStore, robloxCookieCredential, validateKey } from '../auth/credentials.js';
+import { ManagedCliAuth, requiredAccess, type ManagedAccess, type ManagedTarget } from '../auth/managed-auth.js';
 import { AppError, errorInfo, exitCode, id } from '../core/errors.js';
 import { HttpClient } from '../transport/http-client.js';
 import { RobloxApi } from '../roblox/api.js';
@@ -52,7 +54,18 @@ const program = new Command().name('rbx').description('Roblox Cloud CLI: credent
   .option('--home <directory>', 'Override the local application data directory')
   .option('--json', 'Emit one JSON object on stdout; partial result exits with 3')
   .exitOverride().configureOutput({ outputError: () => {} });
-const cloudContext = commandContext(program, abort.signal);
+let executingCommand = '';
+let previewing = false;
+program.hook('preAction', (_root, command) => {
+  const names = [];
+  for (let cursor: Command | null = command; cursor?.parent; cursor = cursor.parent) names.unshift(cursor.name());
+  executingCommand = names.join(' ');
+  previewing = Boolean(command.opts().dryRun);
+});
+function commandKey(local: LocalStore, target: ManagedTarget = {}, extra: ManagedAccess[] = []) {
+  return new ManagedCliAuth(local, { signal: abort.signal }).key([...requiredAccess(executingCommand, target), ...extra], previewing);
+}
+const cloudContext = commandContext(program, abort.signal, commandKey);
 function store(): LocalStore { return new LocalStore(resolve(program.opts().home ?? defaultHome())); }
 function json(): boolean { return Boolean(program.opts().json); }
 async function resolvePlayers(input: string, http: HttpClient) {
@@ -70,7 +83,7 @@ asset.command('download <assetId>').description('Download delivered PNG/JPEG or 
   .option('-o, --output <path>', 'Output file path (default: <assetId>.<detected extension>); never overwrites')
   .action(async (input: string, options) => {
     const assetId = parseAssetId(input);
-    const key = await new CredentialStore(store().home).get();
+    const key = await commandKey(store());
     const result = await downloadAsset(new HttpClient({ apiKey: key, signal: abort.signal }), assetId, { output: options.output, signal: abort.signal });
     const image = 'imageAssetId' in result;
     const dimensions = image ? `${result.width}x${result.height} ` : '';
@@ -81,7 +94,7 @@ registerAssetUploads(asset, cloudContext);
 
 const group = program.command('group').description('Query and manage group member roles');
 async function groupClient() {
-  const key = await new CredentialStore(store().home).get();
+  const key = await commandKey(store());
   const http = new HttpClient({ apiKey: key, signal: abort.signal });
   return { http, groups: new GroupRoles(http, await new RobloxApi(http, key).identity()) };
 }
@@ -139,7 +152,7 @@ async function localizationClient(input: string) {
   const local = store(), config = await local.config();
   const catalog = config.currentUserId ? await local.catalog(config.currentUserId) : null;
   const universeId = resolveProfileUniverse(input, catalog?.games);
-  const key = await new CredentialStore(local.home).get();
+  const key = await commandKey(local, { universeId });
   return { local, universeId, client: new GameInfoLocalization(new HttpClient({ apiKey: key, signal: abort.signal })) };
 }
 localization.command('read <universe>').description('Read current game titles/descriptions for the 18 supported languages')
@@ -164,17 +177,24 @@ localization.command('write <universe>').description('Write selected game-info f
 
 const auth = program.command('auth').description('Configure and validate API credentials');
 registerAuthPermissions(auth, { store, json, signal: abort.signal });
-const cookieAuth = auth.command('cookie').description('Manage the Roblox session cookie used by Place and subscription operations');
-cookieAuth.command('set').description('Enter and encrypt a Roblox session cookie (Windows DPAPI)').action(async () => {
+registerAuthKeys(auth, { store, json, signal: abort.signal });
+const cookieAuth = auth.command('cookie').description('Manage the Roblox session cookie used by supported Dashboard operations');
+async function setupManagedAuth(cookie?: string) {
+  const result = await new ManagedCliAuth(store(), { signal: abort.signal }).setup(cookie);
+  emit({ ...result, storage: 'Windows DPAPI' }, json(), `Managed Key setup: ${result.action}`, envWarning());
+}
+auth.command('setup').description('Create or reconnect RBX_CLI using the saved session').action(() => setupManagedAuth());
+cookieAuth.command('set').description('Save a Roblox session and set up the managed RBX_CLI Key (Windows DPAPI)').action(async () => {
   if (!process.stdin.isTTY || !process.stderr.isTTY) throw new AppError('ARGUMENT_ERROR', 'Run rbx auth cookie set in an interactive terminal.');
   const cookie = await password({ message: 'Roblox .ROBLOSECURITY', mask: '*' }, { output: process.stderr, signal: abort.signal });
-  const local = store();
-  await local.locked(() => new CredentialStore(local.home, robloxCookieCredential).set(cookie));
-  emit({ storage: 'Windows DPAPI' }, json(), 'Saved the encrypted Roblox session cookie.');
+  await setupManagedAuth(cookie);
 });
 cookieAuth.command('clear').description('Remove the saved Roblox session cookie').action(async () => {
   const local = store();
-  await local.locked(() => new CredentialStore(local.home, robloxCookieCredential).clear());
+  await local.locked(async () => {
+    await local.clearManagedKeyId();
+    await new CredentialStore(local.home, robloxCookieCredential).clear();
+  });
   emit({ cleared: true }, json(), 'Removed the saved Roblox session cookie.');
 });
 auth.command('set').description('Validate and securely save a key (Windows DPAPI)')
@@ -191,6 +211,7 @@ auth.command('set').description('Validate and securely save a key (Windows DPAPI
     const identity = await api(key).identity(), local = store();
     await local.locked(async () => {
       const config = await local.config();
+      await local.clearManagedKeyId();
       await new CredentialStore(local.home).set(key);
       config.currentUserId = identity.userId; config.accounts[identity.userId] ??= { manualIds: [] };
       await local.saveConfig(config);
@@ -202,7 +223,10 @@ auth.command('status').description('Validate the active key and show its scopes'
   emit({ ...identity, source: process.env.ROBLOX_API_KEY !== undefined ? 'environment' : 'Windows DPAPI' }, json(), `User: ${identity.userId}\nEnabled: ${identity.enabled}\nExpired: ${identity.expired}\nScopes:\n${identity.scopes.map(s => `  ${s.name}: ${s.operations.join(', ')}`).join('\n')}`);
 });
 auth.command('clear').description('Remove the saved key; retain local catalogs').action(async () => {
-  const local = store(); await local.locked(() => new CredentialStore(local.home).clear());
+  const local = store(); await local.locked(async () => {
+    await local.clearManagedKeyId();
+    await new CredentialStore(local.home).clear();
+  });
   emit({ cleared: true }, json(), 'Removed the saved credential. Local catalogs were retained.', envWarning());
 });
 
@@ -210,7 +234,7 @@ const universe = program.command('universe').description('Discover, refresh and 
 registerGames(program, { store, json, signal: abort.signal });
 async function mutate(mode: 'scan' | 'refresh' | 'add', universeId?: string): Promise<void> {
   if (universeId) id(universeId);
-  const local = store(), client = api(await new CredentialStore(local.home).get()), identity = await client.identity();
+  const local = store(), client = api(await commandKey(local, { universeId })), identity = await client.identity();
   const result = await local.locked(async () => {
     const config = await local.config(), old = await local.catalog(identity.userId), business = service(client);
     const account = config.accounts[identity.userId] ?? { manualIds: [] };
@@ -278,14 +302,15 @@ player.command('remove <player>').description('Remove one player from the local 
 const datastore = program.command('datastore').description('Read standard and ordered DataStore entries, and copy standard entries');
 datastore.command('get <universeId> <datastore> <key>').option('--scope <scope>', 'DataStore scope', 'global')
   .action(async (universeId, name, key, options) => {
-    const local = store(), apiKey = await new CredentialStore(local.home).get();
+    const local = store(), apiKey = await commandKey(local, { universeId: id(universeId), datastore: name });
     const entry = await new DataStoreEntries(new HttpClient({ apiKey, signal: abort.signal })).get({ universeId, datastore: name, key, scope: options.scope });
     emit({ entry }, json(), entry ? entry.raw : 'Entry does not exist.');
   });
 datastore.command('copy <sourceUniverseId> <targetUniverseId> <datastore> <key>').option('--scope <scope>', 'DataStore scope', 'global')
   .description('Copy one entry, backing up locally and conditionally replacing the target, then verify')
   .action(async (sourceUniverseId, targetUniverseId, name, key, options) => {
-    const local = store(), apiKey = await new CredentialStore(local.home).get();
+    const local = store(), apiKey = await commandKey(local, { universeId: id(targetUniverseId), datastore: name },
+      [{ feature: 'datastore-get', universeId: id(sourceUniverseId), datastore: name }]);
     const entries = new DataStoreEntries(new HttpClient({ apiKey, signal: abort.signal }));
     const address = { datastore: name, key, scope: options.scope };
     const result = await entries.copy({ ...address, universeId: sourceUniverseId }, { ...address, universeId: targetUniverseId }, resolve(local.home, 'datastore-backups'));
@@ -300,7 +325,8 @@ datastore.command('list <universeId> <datastore>')
   .option('--with-values', 'Read and include each value')
   .action(async (universeId: string, name: string, options) => {
     const limit = options.limit === undefined ? Infinity : Number(options.limit);
-    const local = store(), apiKey = await new CredentialStore(local.home).get();
+    const local = store(), apiKey = await commandKey(local, { universeId: id(universeId), datastore: name },
+      options.withValues ? [{ feature: 'datastore-get', universeId, datastore: name }] : []);
     const entries = new DataStoreEntries(new HttpClient({ apiKey, signal: abort.signal }));
     const listed = await entries.listKeys({ universeId, datastore: name, scope: options.scope, prefix: options.prefix, limit, signal: abort.signal });
     const warnings = listed.complete ? [] : [{ code: 'DATASTORE_LIST_INCOMPLETE', resource: name, message: listed.error!.message }];
@@ -360,7 +386,7 @@ for (const mode of ['ban', 'unban', 'ban-status'] as const) {
     const local = store(), config = /^\d+$/.test(universe.trim()) ? undefined : await local.config();
     const catalog = config?.currentUserId ? await local.catalog(config.currentUserId) : null;
     const universeId = resolveProfileUniverse(universe, catalog?.games);
-    const http = new HttpClient({ apiKey: await new CredentialStore(local.home).get(), signal: abort.signal });
+    const http = new HttpClient({ apiKey: await commandKey(local, { universeId }), signal: abort.signal });
     const players = await resolvePlayers(options.player, http);
     if (players.length !== 1) throw new AppError('ARGUMENT_ERROR', 'Provide exactly one player.');
     const player = players[0]!, restrictions = new UserRestrictions(http);
@@ -383,7 +409,7 @@ profile.command('history <universe>')
     const local = store(), config = /^\d+$/.test(universe.trim()) ? undefined : await local.config();
     const catalog = config?.currentUserId ? await local.catalog(config.currentUserId) : null;
     const universeId = resolveProfileUniverse(universe, catalog?.games);
-    const http = new HttpClient({ apiKey: await new CredentialStore(local.home).get(), signal: abort.signal });
+    const http = new HttpClient({ apiKey: await commandKey(local, { universeId, datastore: 'Default' }), signal: abort.signal });
     const players = await resolvePlayers(options.player, http);
     if (players.length !== 1) throw new AppError('ARGUMENT_ERROR', 'Provide exactly one player.');
     const result = await profileHistory(new DataStoreEntries(http), universeId, players[0]!, limit, abort.signal);
@@ -406,7 +432,8 @@ profile.command('copy <sourceUniverse> <targetUniverse>')
     const catalog = config?.currentUserId ? await local.catalog(config.currentUserId) : null;
     const sourceId = resolveProfileUniverse(source, catalog?.games), targetId = resolveProfileUniverse(target, catalog?.games);
     if (sourceId === targetId && !options.to) throw new AppError('ARGUMENT_ERROR', 'Source and target universes must differ.');
-    const http = new HttpClient({ apiKey: await new CredentialStore(local.home).get(), signal: abort.signal });
+    const http = new HttpClient({ apiKey: await commandKey(local, { universeId: targetId, datastore: 'Default' },
+      [{ feature: 'datastore-get', universeId: sourceId, datastore: 'Default' }]), signal: abort.signal });
     const players = await resolvePlayers(options.players, http);
     const targets = options.to ? await resolvePlayers(options.to, http) : [];
     if (targets.length > 1) throw new AppError('ARGUMENT_ERROR', '--to accepts exactly one player.');
@@ -432,7 +459,7 @@ profile.command('clear <universe>')
     const config = /^\d+$/.test(universe.trim()) ? undefined : await local.config();
     const catalog = config?.currentUserId ? await local.catalog(config.currentUserId) : null;
     const universeId = resolveProfileUniverse(universe, catalog?.games);
-    const http = new HttpClient({ apiKey: await new CredentialStore(local.home).get(), signal: abort.signal });
+    const http = new HttpClient({ apiKey: await commandKey(local, { universeId, datastore: 'Default' }), signal: abort.signal });
     const players = await resolvePlayers(options.players, http);
     const result = await clearProfiles(new DataStoreEntries(http), universeId, players, resolve(local.home, 'datastore-backups'), { dryRun: options.dryRun, signal: abort.signal });
     const warnings = result.results.filter(row => row.status === 'error').map(row => ({ code: 'PROFILE_CLEAR_FAILED', resource: row.userId, message: row.error.message }));
@@ -453,7 +480,7 @@ program.command('cache').description('Manage local Roblox asset caches')
   });
 
 const icon = program.command('icon').description('Game icon tools');
-const iconContext = { store, json, signal: abort.signal };
+const iconContext = { store, json, signal: abort.signal, commandKey };
 registerIconTasks(icon, iconContext);
 icon.command('countdown <universeId> [folder]')
   .description('Pre-upload countdown icons, wait for moderation, then switch the root place icon on schedule')
@@ -489,7 +516,7 @@ icon.command('countdown <universeId> [folder]')
     }
     diagnostics = countdownLog(local.home, universeId);
     process.stderr.write(`Countdown diagnostics: ${diagnostics.path}\n`);
-    const apiKey = await new CredentialStore(local.home).get(), identity = await api(apiKey).identity();
+    const apiKey = await commandKey(local, { universeId }), identity = await api(apiKey).identity();
     const scope = identity.scopes.find(item => item.name === 'asset');
     if (!scope || !['read', 'write'].every(operation => scope.operations.includes(operation))) throw new AppError('FORBIDDEN', 'The API key needs the asset:read and asset:write scopes.');
     // --json streams one JSON event per line (NDJSON) because the command runs until the target time.
@@ -534,7 +561,7 @@ const servers = program.command('servers').description('Manage live game servers
 servers.command('status').description('Read active servers and the estimated count affected by an outdated-server restart')
   .requiredOption('--universe <id>', 'Target Universe ID', id)
   .action(async ({ universe }: { universe: string }) => {
-    const apiKey = await new CredentialStore(store().home).get();
+    const apiKey = await commandKey(store(), { universeId: universe });
     const http = new HttpClient({ apiKey, signal: abort.signal });
     cloudContext.output(await getUniverseServerStatus(http, universe));
   });
@@ -544,7 +571,7 @@ servers.command('restart').description('Submit a restart for one place or all ac
   .option('--all', 'Restart all versions (default: outdated versions only)')
   .option('--countdown', 'Delay the restart by exactly one minute on Roblox')
   .action(async (options: { universe: string; place?: string; all?: boolean; countdown?: boolean }) => {
-    const apiKey = await new CredentialStore(store().home).get();
+    const apiKey = await commandKey(store(), { universeId: options.universe });
     const http = new HttpClient({ apiKey, signal: abort.signal });
     cloudContext.receipt(await restartUniverseServers(http, options.universe, {
       ...options, ...(options.place === undefined ? {} : { placeIds: [options.place] }),

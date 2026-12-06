@@ -30,9 +30,17 @@
 ## API Key 权限诊断
 
 - 功能权限清单与差异检查：`src/auth/permissions.ts`；完整 Key 检查：`RobloxApi.inspectKey()`，保留资源范围且不拒绝禁用／过期状态；`identity()` 继续拒绝无效状态。
-- CLI：`src/cli/commands/auth-permissions.ts`，命令 `auth permissions/check [--for <feature>]`；check 支持 `--universe <id-or-name>`、`--datastore <name>`；SDK：`permissionFeatures`、`checkKeyPermissions`。
+- CLI：`src/cli/commands/auth-permissions.ts`，命令 `auth check [--for <feature>]`，支持 `--universe <id-or-name>`、`--datastore <name>`。内部权限映射和 SDK `permissionFeatures`、`checkKeyPermissions` 保留。
 - 清单离线；check 仅 introspect、不执行业务写操作，不把资源未知或配置通过视为真实业务访问已验证。退出码：0 配置通过，3 缺失／范围不匹配／未确认，4 Key 禁用或过期／无凭证，5 检查被拒绝。
 - 离线验证：`tests/auth-permissions.test.ts`，虚构响应 `tests/fixtures/key-introspection.mjs`。新增 API 功能时同步维护权限清单。
+
+## 个人 API Key 管理
+
+- Windows 用 `auth cookie set` 初始化 `RBX_CLI`，已有 Cookie 可用 `auth setup`。实现见 `src/auth/managed-auth.ts`。首次接管已有 Key 且本机没有可用密钥时轮换，例行业务命令按内部映射追加缺失权限。CLI 保留 `ROBLOX_API_KEY` 和手动 Key 的路径。`--dry-run` 不修改权限。离线验证见 `tests/managed-auth.test.ts`。
+
+- `src/auth/managed-keys.ts` 使用 Roblox 会话管理个人 API Key。CLI 为 `auth keys`（`src/cli/commands/auth-keys.ts`），SDK 导出 `ApiKeyManager`。传输层仅允许已知 Key 管理请求。
+- 支持列表、详情、scope 目录、创建、编辑、复制、权限增减、重新生成和删除。Cloud Auth ID 用于删除与重新生成，写入支持预览和回读。生成的密钥用 DPAPI 存在应用数据目录下的 `managed-keys/`，用 `auth keys use` 切换当前 CLI Key。
+- 离线验证见 `tests/managed-keys.test.ts`。
 
 ## DataStore
 

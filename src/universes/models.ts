@@ -4,7 +4,7 @@ export interface KeyScope {
   universeIds?: string[]; userIds?: string[]; groupIds?: string[];
   universeDatastores?: { universeId: string; datastoreName: string }[];
 }
-export interface Identity { userId: string; enabled: boolean; expired: boolean; scopes: KeyScope[] }
+export interface Identity { userId: string; keyName?: string; enabled: boolean; expired: boolean; scopes: KeyScope[] }
 export interface Group { id: string; name: string }
 export interface DiscoveredGame { id: string; name: string }
 export interface Page { games: DiscoveredGame[]; cursor: string | null }

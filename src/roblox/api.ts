@@ -27,7 +27,8 @@ export class RobloxApi implements RobloxGateway {
   /** Inspect configuration, including inactive keys; never returns the secret. */
   async inspectKey(): Promise<Identity> {
     const d = object(await this.http.request('https://apis.roblox.com/api-keys/v1/introspect', { body: { apiKey: this.apiKey } }));
-    return { userId: apiId(d.authorizedUserId), enabled: bool(d.enabled), expired: bool(d.expired), scopes: array(d.scopes).map(s => {
+    return { userId: apiId(d.authorizedUserId), ...(typeof d.name === 'string' ? { keyName: d.name } : {}),
+      enabled: bool(d.enabled), expired: bool(d.expired), scopes: array(d.scopes).map(s => {
       const v = object(s);
       const resources: Pick<Identity['scopes'][number], 'universeIds' | 'userIds' | 'groupIds' | 'universeDatastores'> = {};
       for (const field of ['universeIds', 'userIds', 'groupIds'] as const) {

@@ -40,6 +40,12 @@ export const deepseekCredential: CredentialSlot = { file: 'deepseek.dpapi', env:
 export const robloxCookieCredential: CredentialSlot = {
   file: 'cookie.dpapi', setCommand: 'rbx auth cookie set', validate: validateRobloxCookie,
 };
+export function managedKeySecretStore(home: string, keyId: string): CredentialStore {
+  if (!/^[A-Za-z0-9_-]{1,150}$/.test(keyId)) throw new AppError('ARGUMENT_ERROR', 'Invalid managed API Key ID.');
+  return new CredentialStore(join(home, 'managed-keys'), {
+    file: `${keyId}.dpapi`, setCommand: 'rbx auth keys create, duplicate, or rotate',
+  });
+}
 export class CredentialStore {
   constructor(private home: string, private slot: CredentialSlot = robloxCredential) {}
   async get(): Promise<string> {

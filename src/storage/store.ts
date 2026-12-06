@@ -51,6 +51,20 @@ export class LocalStore {
     return c;
   }
   saveConfig(config: Config): Promise<void> { return this.write('config.json', config); }
+  async managedKeyId(): Promise<string | undefined> {
+    const data = await this.read('managed-auth.json');
+    if (data === null) return undefined;
+    if (data.schemaVersion !== 1 || typeof data.keyId !== 'string' || !/^[A-Za-z0-9_-]{1,150}$/.test(data.keyId)) {
+      throw new AppError('STORAGE_ERROR', 'Invalid managed API Key binding.');
+    }
+    return data.keyId;
+  }
+  saveManagedKeyId(keyId: string): Promise<void> {
+    return this.write('managed-auth.json', { schemaVersion: 1, keyId });
+  }
+  clearManagedKeyId(): Promise<void> {
+    return rm(join(this.home, 'managed-auth.json'), { force: true });
+  }
   async players(): Promise<PlayerCatalog> {
     return validatePlayerCatalog(await this.read('players.json', { schemaVersion: 1, players: [] }));
   }

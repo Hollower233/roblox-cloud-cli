@@ -9,20 +9,10 @@ import { HttpClient } from '../../transport/http-client.js';
 import { clean, emit } from '../output.js';
 
 const labels = { configured: '已配置', missing: '缺少权限', 'out-of-scope': '资源范围不匹配', unknown: '范围未确认' };
-const targetLabels = { none: '无资源筛选；仍需账号实际访问权', universe: '目标游戏', 'universe-datastore': '目标游戏及 DataStore', creator: '素材所属用户或群组' };
 const disclaimer = '仅检查 Key 配置；未验证账号/群组角色、素材访问权或真实业务请求。';
 const dashboard = 'https://create.roblox.com/dashboard/credentials';
 
 export function registerAuthPermissions(auth: Command, context: { store(): LocalStore; json(): boolean; signal: AbortSignal }): void {
-  auth.command('permissions').description('List API key requirements offline, grouped by feature')
-    .option('--for <feature>', 'Feature ID (see unfiltered output for all values)')
-    .action((options: { for?: string }) => {
-      const features = permissionFeatures(options.for);
-      const human = features.map(item => `${item.id} — ${item.description}\n  命令：${item.commands.map(command => `rbx ${command}`).join(' / ')}\n` +
-        (item.requirements.map(row => `  ${row.scope} | API 系统：${row.system} | 操作：${row.operation} | 范围：${targetLabels[row.target]}`).join('\n') || '  无需 Roblox API Key 权限。') +
-        item.notes.map(note => `\n  注：${note}`).join('')).join('\n\n');
-      emit({ features, dashboard, disclaimer }, context.json(), `${human}\n\n配置页面：${dashboard}\n${disclaimer}\nAPI 系统名称为说明性分组，Dashboard 的显示名称可能不同。`);
-    });
   auth.command('check').description('Inspect active key configuration without executing business operations')
     .option('--for <feature>', 'Check one feature; defaults to every feature')
     .option('--universe <id-or-name>', 'Target Universe ID or exact cached game name')
@@ -52,7 +42,7 @@ export function registerAuthPermissions(auth: Command, context: { store(): Local
       const human = [`User: ${result.userId}`, `Key: ${result.keyState} (${result.source})`,
         ...(universeId ? [`Universe: ${universeId}`] : []), ...(options.datastore ? [`DataStore: ${clean(options.datastore)}`] : []),
         ...result.features.map(item => `${item.id} — ${labels[item.state]}\n` + item.requirements.map(row => `  ${labels[row.state]} ${row.scope}：${row.reason}`).join('\n')),
-        '查看详细配置要求：rbx auth permissions' + (options.for ? ` --for ${options.for}` : ''), `配置页面：${dashboard}`, disclaimer].join('\n');
+        `配置页面：${dashboard}`, disclaimer].join('\n');
       emit(result, context.json(), human, warnings);
       if (result.keyState !== 'active') process.exitCode = 4;
     });

@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { CredentialStore } from '../../auth/credentials.js';
+import type { ManagedTarget } from '../../auth/managed-auth.js';
 import { AppError, id } from '../../core/errors.js';
 import { IconAssets } from '../../icons/countdown.js';
 import { iconNodes } from '../../icons/render.js';
@@ -9,11 +9,11 @@ import type { LocalStore } from '../../storage/store.js';
 import { HttpClient } from '../../transport/http-client.js';
 import { countdownLog } from '../countdown-log.js';
 
-interface Context { store(): LocalStore; json(): boolean; signal: AbortSignal }
+interface Context { store(): LocalStore; json(): boolean; signal: AbortSignal; commandKey(local: LocalStore, target: ManagedTarget): Promise<string> }
 function nodes(text?: string) { const result = text?.split(',').map(x => x.trim()); iconNodes(result); return result; }
 async function client(context: Context, universeId: string) {
   id(universeId);
-  const store = context.store(), http = new HttpClient({ apiKey: await new CredentialStore(store.home).get(), signal: context.signal });
+  const store = context.store(), http = new HttpClient({ apiKey: await context.commandKey(store, { universeId }), signal: context.signal });
   const diagnostics = countdownLog(store.home, universeId);
   process.stderr.write(`Countdown diagnostics: ${diagnostics.path}\n`);
   const assets = new IconAssets(http, undefined, context.signal);

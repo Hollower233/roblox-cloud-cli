@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { CredentialStore, robloxCookieCredential } from '../auth/credentials.js';
+import type { ManagedTarget } from '../auth/managed-auth.js';
 import { AppError } from '../core/errors.js';
 import { resolveProfileUniverse } from '../profiles/copy.js';
 import { LocalStore, defaultHome } from '../storage/store.js';
@@ -20,7 +21,8 @@ export async function readJsonFile(path: string): Promise<unknown> {
   try { return JSON.parse((await readFile(resolve(path), 'utf8')).replace(/^\uFEFF/, '')); }
   catch { throw new AppError('ARGUMENT_ERROR', 'Cannot read input file as UTF-8 JSON.'); }
 }
-export function commandContext(program: Command, signal: AbortSignal): CommandContext {
+export function commandContext(program: Command, signal: AbortSignal,
+  commandKey: (local: LocalStore, target?: ManagedTarget) => Promise<string> = local => new CredentialStore(local.home).get()): CommandContext {
   const json = () => Boolean(program.opts().json);
   const connection = async (auth: 'apiKey' | 'cookie' = 'apiKey') => {
     const local = new LocalStore(resolve(program.opts().home ?? defaultHome()));
@@ -28,7 +30,7 @@ export function commandContext(program: Command, signal: AbortSignal): CommandCo
       const robloxCookie = await new CredentialStore(local.home, robloxCookieCredential).get();
       return { local, http: new HttpClient({ robloxCookie, signal }) };
     }
-    return { local, http: new HttpClient({ apiKey: await new CredentialStore(local.home).get(), signal }) };
+    return { local, http: new HttpClient({ apiKey: await commandKey(local), signal }) };
   };
   return {
     signal,
@@ -37,7 +39,7 @@ export function commandContext(program: Command, signal: AbortSignal): CommandCo
       const local = new LocalStore(resolve(program.opts().home ?? defaultHome())), config = await local.config();
       const catalog = config.currentUserId ? await local.catalog(config.currentUserId) : null;
       const universeId = resolveProfileUniverse(input, catalog?.games);
-      const apiKey = auth === 'apiKey' || auth === 'both' ? await new CredentialStore(local.home).get() : undefined;
+      const apiKey = auth === 'apiKey' || auth === 'both' ? await commandKey(local, { universeId }) : undefined;
       const robloxCookie = auth === 'cookie' || auth === 'both' ? await new CredentialStore(local.home, robloxCookieCredential).get() : undefined;
       return { local, universeId, http: new HttpClient({ apiKey, robloxCookie, signal }) };
     },

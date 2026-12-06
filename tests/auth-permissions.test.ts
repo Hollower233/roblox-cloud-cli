@@ -102,9 +102,7 @@ test('compiled auth commands stay offline in fixtures, redact keys, return stabl
       resolve('dist/cli/main.js'), 'auth', ...args, '--home', home, '--json'], {
       encoding: 'utf8', env: { ...process.env, ROBLOX_API_KEY: 'fictional-permission-key', RBX_TEST_KEY_STATE: mode },
     });
-    const requirements = cli(['permissions', '--for', 'devproduct-sync']);
-    assert.equal(requirements.status, 0, requirements.stderr);
-    assert.equal(JSON.parse(requirements.stdout).data.features[0].id, 'devproduct-sync');
+    assert.equal(cli(['permissions']).status, 2);
     for (const [mode, universe, status, state] of [
       ['', '123', 0, 'configured'], ['missing', '123', 3, 'missing'], ['', '456', 3, 'out-of-scope'], ['', undefined, 3, 'unknown'],
       ['disabled', '123', 4, 'configured'], ['expired', '123', 4, 'configured'],
@@ -120,7 +118,7 @@ test('compiled auth commands stay offline in fixtures, redact keys, return stabl
     assert.equal(cli(['check'], 'denied').status, 5);
     assert.deepEqual(await readdir(home), []);
     const noKeyEnv = { ...process.env }; delete noKeyEnv.ROBLOX_API_KEY;
-    for (const [args, status] of [[['permissions'], 0], [['check'], 4], [['check', '--for', 'bad'], 2]] as const) {
+    for (const [args, status] of [[['permissions'], 2], [['check'], 4], [['check', '--for', 'bad'], 2]] as const) {
       const child = spawnSync(process.execPath, [resolve('dist/cli/main.js'), 'auth', ...args, '--home', home, '--json'], { encoding: 'utf8', env: noKeyEnv });
       assert.equal(child.status, status, child.stdout + child.stderr);
     }

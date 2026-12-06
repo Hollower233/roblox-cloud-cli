@@ -9,6 +9,7 @@
 - 💾 **管理玩家数据** · 查存档历史和排行榜，跨游戏复制 ProfileService 存档，批量清档。
 - 🚀 **日常运营** · 封禁和解封玩家，调整群组角色，管理游戏内配置、A/B 实验、开发者产品和体验订阅商品。
 - 📅 **管理活动和徽章** · 创建、查询、修改和删除游戏活动。查询体验的免费徽章额度，并上传图标创建徽章。
+- 🔑 **管理个人 API Key** · 查询、创建、复制、编辑和删除 Key，修改权限或重新生成密钥。CLI 用 Windows DPAPI 保存新生成的密钥。
 - 🌐 **同步本地化** · 管理 18 种语言的游戏标题和简介，用 DeepSeek 补齐 Studio 原生本地化表，译文随 Place 发布。
 - 🎨 **处理图标与素材** · 上传个人或群组图片素材，查询异步上传结果，下载素材原图和音频。支持开发者产品图标上传和游戏图标倒计时。
 - 🪟 **操作 Windows Studio** · 默认打开 Internal 权限版，也可关闭项目或发布到指定 Place。
@@ -29,7 +30,9 @@ npm link
 rbx --help
 ```
 
-在 Windows 上可用 `rbx auth set` 保存 Roblox Open Cloud API Key。也可以在任意平台设置 `ROBLOX_API_KEY` 环境变量。配置前运行 `rbx auth permissions` 查看各功能所需权限；配置后用 `rbx auth check --for devproduct-sync --universe <ID>` 检查缺失权限和游戏范围（DataStore 检查可加 `--datastore <名称>`）。此检查不执行业务写操作，也不证明账号实际访问权。配置后用 `rbx universe scan` 建立游戏目录，再运行 `rbx universe list` 查看。
+Windows 上运行 `rbx auth cookie set`，输入 Roblox 会话 Cookie。CLI 会创建或接管名为 `RBX_CLI` 的个人 Key，并在业务命令需要时自动补齐权限。已有同名云端 Key 而本机缺少可用密钥时，初始化会重新生成密钥。配置后运行 `rbx universe scan` 建立游戏目录，再用 `rbx universe list` 查看。
+
+手动管理 Key 可用 `rbx auth set`。CI 或 macOS/Linux 可以使用 `ROBLOX_API_KEY`。用 `rbx auth check` 检查当前生效的 Key 和权限。
 
 [📚 命令参考](docs/cli-reference.md)
 

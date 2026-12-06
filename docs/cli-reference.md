@@ -20,15 +20,19 @@ rbx --help
 ## 凭证
 
 ```sh
+rbx auth cookie set
+rbx auth setup
 rbx auth set
 rbx auth status
 rbx auth clear
-rbx auth permissions
-rbx auth permissions --for devproduct-sync
 rbx auth check
 rbx auth check --for devproduct-sync --universe 123456
 rbx auth check --for profile-clear --universe 123456 --datastore Default
 ```
+
+`auth cookie set` 是 Windows 新安装的配置入口。Cookie 和密钥由当前用户的 DPAPI 加密。CLI 默认使用个人 Key `RBX_CLI`。同名 Key 不存在时先创建，已有时复用本机的可用密钥。本机首次接管一把已有 Key 时会重新生成其密钥，旧密钥随即失效。已保存 Cookie 时可用 `auth setup` 重试初始化或修复本机绑定。
+
+托管模式按业务命令补齐权限。游戏和 DataStore 命令在已知目标时按资源追加 scope，只支持通用目标的权限使用 `*`。原有权限和其他配置保留。例行命令不会轮换密钥，`--dry-run` 也不会修改 Key 配置。调用业务接口仍需账号实际访问权。
 
 `auth set` 隐藏输入，联网验证后保存。Windows 使用当前 OS 用户的 DPAPI 加密，明文不会写入工具配置。`auth clear` 删除保存的凭证，保留目录缓存。
 
@@ -36,9 +40,7 @@ rbx auth check --for profile-clear --universe 123456 --datastore Default
 
 环境变量 `ROBLOX_API_KEY` 优先于保存的凭证，可供 CI、临时测试以及 macOS/Linux 使用。第一版 macOS/Linux 尚未实现持久凭证存储，需使用该环境变量。不要通过命令行参数直接传入密钥。
 
-### 权限清单与 Key 配置检查
-
-`auth permissions` 完全离线，不需要 Key；按功能列出 API 系统说明、精确 scope、操作和资源范围。`--for <feature>` 只显示一个功能；不带筛选时输出全部稳定功能标识及对应命令。API 系统名称为说明性分组，Roblox Dashboard 的显示名称可能不同。不要为了某一项功能直接授予清单中的全部权限。
+### Key 配置检查
 
 `auth check` 读取当前生效的 Key，仅调用官方 `POST https://apis.roblox.com/api-keys/v1/introspect` 检查配置，不执行任何业务写操作，也不修改本地凭证或目录。环境变量仍优先于本地 DPAPI。默认按全部功能汇总；推荐指定 `--for`，并为游戏相关功能提供 `--universe <ID或本地目录精确名称>`。DataStore 功能支持 `--datastore <精确名称>`，此参数必须与 `--universe` 一起使用。
 
@@ -51,9 +53,9 @@ rbx auth check --for profile-clear --universe 123456 --datastore Default
 
 Universe 范围支持 `*`；按 Roblox 用户 Key 规则，未设置游戏范围表示不限制游戏。DataStore 限制按同一条 `{ universeId, datastoreName }` 匹配，不能把不同游戏的授权拼接使用；单条范围中省略可选的 `datastoreName` 表示该游戏下全部 DataStore，完全未返回 `universeDatastores` 时不假定全部可访问。素材 Owner 范围保留为 `unknown`。账号、群组角色、素材访问权及接口其他限制仍由 Roblox 校验，检查不会读取玩家实际存档来验证。
 
-复制功能的 `datastore-copy` / `profile-copy` 检查目标游戏的 read/create/update；源游戏单独用 `--for datastore-get` 检查 read。权限清单的注释说明 `--with-values`、源语言修改和旧文件夹图标模式等条件差异；较宽的功能预设不等同于每个子选项的最小权限。
+复制功能的 `datastore-copy` / `profile-copy` 检查目标游戏的 read/create/update。源游戏的 read 可用 `--for datastore-get` 检查。
 
-两个命令都支持全局 `--json` 和统一 `{ schemaVersion, status, data, warnings }` 信封。`auth check` 的 `data` 包含 `userId`、`enabled`、`expired`、`keyState`、`source`、`configurationState`、目标与逐功能／逐权限结果，以及始终为 `false` 的 `businessAccessVerified`；不输出 Key。已配置且可识别的范围全部通过时退出 0；缺权限、范围不匹配或范围未确认时退出 3；Key 禁用／过期或无凭证时退出 4；Roblox 拒绝检查时退出 5。禁用／过期的结构化回执仍保留诊断结果（`status: partial`）；无法取得回执时使用统一错误信封。未知功能和无效参数退出 2。
+`auth check` 支持全局 `--json`，输出账号、Key 状态、配置状态、目标与逐功能权限诊断。已配置且可识别的范围全部通过时退出 0。缺权限、范围不匹配或范围未确认时退出 3。Key 禁用、过期或无凭证时退出 4。Roblox 拒绝检查时退出 5。未知功能和无效参数退出 2。
 
 SDK：`permissionFeatures(featureId?)`、`checkKeyPermissions(identity, options?)`、`RobloxApi.inspectKey()`。`inspectKey()` 保留资源范围并返回禁用／过期状态；现有 `identity()` 继续拒绝禁用／过期 Key。离线验证：`tests/auth-permissions.test.ts`。参考：[Key 检查接口](https://create.roblox.com/docs/cloud/auth/api-keys)、[Roblox 权限说明](https://create.roblox.com/docs/cloud/reference/scopes)。
 
@@ -64,6 +66,30 @@ SDK：`permissionFeatures(featureId?)`、`checkKeyPermissions(identity, options?
 - `universe:read`：Cloud Universe 元数据读取。
 
 这些名称来自 Roblox 官方接口定义。虽命名为 manage，游戏目录命令调用的相关接口都是只读查询。DataStore 命令另需相应的读取、创建或更新权限。API Key 的 scope 和账号的实际游戏权限是两层约束。
+
+### 管理个人 API Key
+
+```powershell
+rbx auth keys list
+rbx auth keys get <key>
+rbx auth keys scopes --type legacy-universe.badge
+rbx auth keys create --name "Badge automation" --file .\key-settings.json --dry-run
+rbx auth keys update <key> --name "New name"
+rbx auth keys update <key> --file .\key-settings.json
+rbx auth keys duplicate <key> --name "Copy for development"
+rbx auth keys grant <key> legacy-universe.badge --operation manage-and-spend-robux --dry-run
+rbx auth keys grant <key> universe.place --operation read --target <universe-id>
+rbx auth keys revoke <key> universe.place --operation read --target <universe-id>
+rbx auth keys rotate <key-id>
+rbx auth keys use <key-id>
+rbx auth keys delete <key-id>
+```
+
+- 管理接口使用 `rbx auth cookie set` 提供的个人会话。列表与详情输出 Cloud Auth ID 和配置。支持按 ID 或精确名称选 Key，重名时使用 ID。重新生成和删除要求提供 ID。
+- JSON 文件支持 `name`、`description`、`enabled`、`expiresAt`、`allowedCidrs`、`scopes`。有效期使用带时区的 ISO 时间，`null` 表示无期限。每条 scope 包含 `scopeType`、`targetParts` 和 `operations`，可选 `allowAllOperations`。更新保留未指定的字段，文件提供 `scopes` 时整体替换权限。增减单项权限使用 `grant/revoke`，省略 `--target` 时使用通用目标 `*`。具体 scope 支持的目标类型见 `auth keys scopes`。
+- 云端写操作支持 `--dry-run`。创建预览完全离线，其他预览需要读取当前配置。正式写入后回读验证，结果未确认时退出码为 3。删除会永久吊销对应 Key，重新生成会使该 Key 的旧密钥失效。
+- 创建、复制和重新生成返回的密钥用 Windows DPAPI 保存到应用数据目录的 `managed-keys/`，命令输出只含配置与回执。用 `auth keys use <key-id>` 校验并切换 CLI 使用的本地 Key。环境变量 `ROBLOX_API_KEY` 优先于本机存储，切换前需清除该覆盖值。
+- SDK 导出 `ApiKeyManager`。生成密钥的方法需要调用方提供 `saveSecret(id, secret)` 安全存储回调，回执省略密钥。默认测试使用虚构数据。
 
 ## 游戏目录
 
@@ -844,7 +870,7 @@ rbx places social-slots write --universe <UniverseId> --place <PlaceId> --mode c
 rbx auth cookie clear
 ```
 
-`auth cookie set` 在 Windows 交互终端隐藏输入，将 `.ROBLOSECURITY` 会话用当前用户的 DPAPI 保存到应用数据目录的 `cookie.dpapi`。会话所属账号需要拥有目标 Place 的管理权限；首次查询时由 Roblox 校验会话。失效时重新运行 `auth cookie set`。原有 `places list/update` 仍用 Open Cloud API Key。
+`auth cookie set` 在 Windows 交互终端隐藏输入，通过 Roblox 校验会话，随后用当前用户的 DPAPI 将 `.ROBLOSECURITY` 保存到应用数据目录的 `cookie.dpapi`，并初始化托管 Key。Social Slots 接口由 Roblox 校验会话所属账号对目标 Place 的管理权限。会话失效时重新运行 `auth cookie set`。 `places list/update` 使用 Open Cloud API Key。
 
 `read/write` 每次针对一个 Place，`--universe` 可用 ID 或本地精确游戏名。`disabled` 关闭社交预留席位，对应 Roblox API 的 `Empty`，用于让公开服尽量填满。`automatic` 由 Roblox 决定。`custom` 必须带正整数 `--count`，实际允许范围由 Roblox 校验。配置应用于新服务器，修改命令不会重启现有服务器。
 
@@ -977,7 +1003,7 @@ rbx events image-operation operations/example_operation
 rbx events update 9007199254740993123 --thumbnail 456789 --dry-run
 
 rbx auth check --for events-write --universe 123456
-rbx auth permissions --for events-image
+rbx auth check --for events-image
 ```
 
 `<game>` 接受 Universe ID 或本地游戏目录精确名称。`get/update/delete` 直接使用活动 ID，不需要指定游戏；修改和删除先读取所属宇宙及原值。活动 ID 可超过 2^53，CLI 和 SDK 全程保留字符串，SDK 调用也必须传字符串。Place、群组和图片素材 ID 必须是正安全整数。

@@ -65,7 +65,7 @@ test('asset grant rejects invalid input locally and never retries ambiguous writ
   assert.ok(receipt.results.every(item => item.status === 'unconfirmed'));
 });
 
-test('asset grant dry-run goes through the CLI without credentials and exposes its scope in auth permissions', () => {
+test('asset grant dry-run runs without credentials and declares its internal scope', () => {
   const result = spawnSync(process.execPath, [
     '--import', 'tsx', 'src/cli/main.ts', '--json', 'asset', 'grant', ...assetIds,
     '--universe', universeId, '--dry-run',
