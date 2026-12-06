@@ -43,6 +43,8 @@ export class HttpClient {
     const subscriptionList = subscription !== null && !subscription[1] && method === 'GET';
     const groupAssetList = options.cookieAuth && target.host === 'itemconfiguration.roblox.com'
       && target.pathname === '/v1/creations/get-assets' && method === 'GET' && validGroupAssetListQuery(target.searchParams);
+    const badgeList = options.cookieAuth && target.host === 'badges.roblox.com' && method === 'GET'
+      && /^\/v1\/universes\/[1-9]\d*\/badges$/.test(target.pathname) && validBadgeListQuery(target.searchParams);
     const keyManagement = options.cookieAuth && target.host === 'apis.roblox.com'
       && target.pathname.startsWith('/cloud-authentication/v1/');
     const deleteKey = keyManagement && method === 'DELETE'
@@ -69,8 +71,8 @@ export class HttpClient {
         || (subscription[2] === 'upload-image' && method === 'POST' && options.form !== undefined
           && options.body === undefined && options.rawBody === undefined)
       );
-      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList && !keyOperation)
-        || (target.search && !groupAssetList && (!subscriptionList || !validSubscriptionListQuery(target.searchParams)))
+      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList && !keyOperation && !badgeList)
+        || (target.search && !groupAssetList && !badgeList && (!subscriptionList || !validSubscriptionListQuery(target.searchParams)))
         || target.hash || options.auth || options.rawResponse || options.validationDetails) {
         throw new AppError('ARGUMENT_ERROR', 'Cookie authentication is limited to supported Roblox endpoints.');
       }
@@ -149,10 +151,11 @@ export class HttpClient {
           return undefined as T;
         }
         try {
-          if (groupAssetList) {
-            // Read numeric asset IDs from the original JSON to preserve 64-bit IDs.
+          if (groupAssetList || badgeList) {
+            const idFields = groupAssetList ? ['assetId'] : ['id', 'iconImageId', 'displayIconImageId'];
+            // Roblox can emit 64-bit IDs as unquoted JSON integers.
             return JSON.parse(await response.text(), (key, value, context?: { source?: string }) =>
-              key === 'assetId' && typeof value === 'number' ? context?.source ?? value : value) as T;
+              idFields.includes(key) && typeof value === 'number' ? context?.source ?? value : value) as T;
           }
           return await response.json() as T;
         }
@@ -166,6 +169,13 @@ export class HttpClient {
       }
     }
   }
+}
+
+function validBadgeListQuery(query: URLSearchParams): boolean {
+  const cursors = query.getAll('cursor');
+  return query.size === 2 + cursors.length && cursors.length <= 1
+    && query.get('limit') === '100' && query.get('sortOrder') === 'Asc'
+    && cursors.every(cursor => cursor.length > 0 && cursor.length <= 4096);
 }
 
 function validGroupAssetListQuery(query: URLSearchParams): boolean {

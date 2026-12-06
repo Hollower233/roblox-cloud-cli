@@ -18,6 +18,22 @@ export interface BadgeCreationReceipt extends WriteReceipt {
   badgeId?: string;
 }
 
+export interface BadgeDetails {
+  badgeId: string;
+  universeId: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  iconImageId: string | null;
+  displayName?: string;
+  displayDescription?: string;
+  displayIconImageId: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type BadgeStatusFilter = 'all' | 'enabled' | 'disabled';
+
 export async function getFreeBadgeQuota(http: HttpClient, universe: string): Promise<number> {
   const quota = await http.request<unknown>(`${badgeApi}/universes/${id(universe)}/free-badges-quota`);
   if (typeof quota !== 'number' || !Number.isSafeInteger(quota) || quota < 0) {
@@ -29,7 +45,7 @@ export async function getFreeBadgeQuota(http: HttpClient, universe: string): Pro
 function parseBadge(text: string) {
   try {
     return object(JSON.parse(text, (key, value, context?: { source?: string }) =>
-      (key === 'id' || key === 'iconImageId') && typeof value === 'number'
+      ['id', 'iconImageId', 'displayIconImageId'].includes(key) && typeof value === 'number'
         ? context?.source ?? value : value), true);
   } catch {
     throw new AppError('INVALID_RESPONSE', 'Roblox returned an invalid badge response.');
@@ -42,6 +58,61 @@ function responseId(value: unknown): string {
     throw new AppError('INVALID_RESPONSE', 'Roblox returned an invalid badge, icon, or universe ID.');
   }
   return digits;
+}
+
+function iconId(value: unknown): string | null {
+  return value === undefined || value === null || value === 0 || value === '0' ? null : responseId(value);
+}
+
+function badgeDetails(value: unknown, expected: { badgeId?: string; universeId?: string }): BadgeDetails {
+  const badge = object(value, true);
+  const badgeId = responseId(badge.id), universeId = responseId(object(badge.awardingUniverse, true).id);
+  if ((expected.badgeId && badgeId !== expected.badgeId) || (expected.universeId && universeId !== expected.universeId)
+    || typeof badge.name !== 'string' || typeof badge.description !== 'string' || typeof badge.enabled !== 'boolean') {
+    throw new AppError('INVALID_RESPONSE', 'Roblox returned incomplete or mismatched badge information.');
+  }
+  return {
+    badgeId, universeId, name: badge.name, description: badge.description, enabled: badge.enabled,
+    iconImageId: iconId(badge.iconImageId), displayIconImageId: iconId(badge.displayIconImageId),
+    displayName: typeof badge.displayName === 'string' ? badge.displayName : undefined,
+    displayDescription: typeof badge.displayDescription === 'string' ? badge.displayDescription : undefined,
+    createdAt: typeof badge.created === 'string' ? badge.created : undefined,
+    updatedAt: typeof badge.updated === 'string' ? badge.updated : undefined,
+  };
+}
+
+/** Fetch one badge by ID, including disabled badges whose IDs are known. */
+export async function getBadge(http: HttpClient, badgeId: string): Promise<BadgeDetails> {
+  if (typeof badgeId !== 'string' || !/^[1-9]\d{0,18}$/.test(badgeId)) {
+    throw new AppError('ARGUMENT_ERROR', 'Expected a positive decimal badge ID.');
+  }
+  const result = await http.request<{ text: string }>(`${badgeApi}/badges/${badgeId}`, { rawResponse: true });
+  return badgeDetails(parseBadge(result.text), { badgeId });
+}
+
+/** List the experience badges visible to the Roblox session, including disabled badges for managers. */
+export async function listBadges(http: HttpClient, universe: string, status: BadgeStatusFilter = 'all'): Promise<BadgeDetails[]> {
+  const universeId = id(universe);
+  if (!['all', 'enabled', 'disabled'].includes(status)) throw new AppError('ARGUMENT_ERROR', 'Use all, enabled, or disabled as the badge status.');
+  const url = new URL(`${badgeApi}/universes/${universeId}/badges?limit=100&sortOrder=Asc`);
+  const badges = new Map<string, BadgeDetails>(), cursors = new Set<string>();
+  for (;;) {
+    const page = object(await http.request(url.href, { cookieAuth: true }), true);
+    if (!Array.isArray(page.data)) throw new AppError('INVALID_RESPONSE', 'Roblox did not return a badge list.');
+    for (const row of page.data) {
+      const badge = badgeDetails(row, { universeId });
+      if (badges.has(badge.badgeId)) throw new AppError('INVALID_RESPONSE', 'Roblox returned a duplicate badge across pages.');
+      badges.set(badge.badgeId, badge);
+    }
+    const cursor = page.nextPageCursor;
+    if (cursor === null || cursor === undefined || cursor === '') break;
+    if (typeof cursor !== 'string' || cursor.length > 4096 || cursors.has(cursor)) {
+      throw new AppError('INVALID_RESPONSE', 'Roblox returned an invalid or repeated badge cursor.');
+    }
+    cursors.add(cursor);
+    url.searchParams.set('cursor', cursor);
+  }
+  return [...badges.values()].filter(badge => status === 'all' || badge.enabled === (status === 'enabled'));
 }
 
 /** Create one badge using a free slot. The expected price is always zero. */
@@ -82,17 +153,14 @@ export async function createBadge(http: HttpClient, universe: string, fields: Cr
     const created = parseBadge(result.text);
     receipt.badgeId = responseId(created.id);
     receipt.response = { badgeId: receipt.badgeId };
-    const resultReadback = await http.request<{ text: string }>(`${badgeApi}/badges/${receipt.badgeId}`, { rawResponse: true });
-    const badge = parseBadge(resultReadback.text);
-    const awardingUniverse = object(badge.awardingUniverse, true);
-    const iconImageId = responseId(badge.iconImageId);
+    const badge = await getBadge(http, receipt.badgeId);
     receipt.readback = {
-      badgeId: responseId(badge.id), universeId: responseId(awardingUniverse.id),
-      name: badge.name, description: badge.description, enabled: badge.enabled, iconImageId,
+      badgeId: badge.badgeId, universeId: badge.universeId,
+      name: badge.name, description: badge.description, enabled: badge.enabled, iconImageId: badge.iconImageId,
     };
-    if (receipt.readback.badgeId !== receipt.badgeId || receipt.readback.universeId !== universeId
-      || badge.name !== name || badge.description !== description || badge.enabled !== enabled
-      || (created.iconImageId !== undefined && responseId(created.iconImageId) !== iconImageId)) {
+    if (badge.universeId !== universeId || badge.name !== name || badge.description !== description
+      || badge.enabled !== enabled || !badge.iconImageId
+      || (created.iconImageId !== undefined && responseId(created.iconImageId) !== badge.iconImageId)) {
       throw new AppError('INVALID_RESPONSE', 'The created badge did not match the requested configuration on readback.');
     }
     receipt.state = 'verified';

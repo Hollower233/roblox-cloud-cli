@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import sharp from 'sharp';
-import { createBadge, getFreeBadgeQuota, HttpClient, permissionFeatures } from '../src/index.js';
+import { createBadge, getBadge, getFreeBadgeQuota, HttpClient, listBadges, permissionFeatures } from '../src/index.js';
 
 async function fixture(t: TestContext) {
   const backupDirectory = await mkdtemp(join(tmpdir(), 'rbx-badge-'));
@@ -107,4 +107,50 @@ test('readback mismatch preserves the created ID and reports an unverified resul
   assert.equal(receipt.badgeId, '42');
   assert.equal(receipt.readback?.universeId, '999');
   assert.equal(JSON.parse(await readFile(`${receipt.backupPath}.result.json`, 'utf8')).badgeId, '42');
+});
+
+test('manager listing follows cursors, filters disabled badges, and preserves 64-bit IDs', async () => {
+  const pages: (string | null)[] = [];
+  const http = new HttpClient({ robloxCookie: 'fixture-session', intervalMs: 0, retries: 0, fetch: async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin + url.pathname, 'https://badges.roblox.com/v1/universes/123/badges');
+    assert.equal(url.searchParams.get('limit'), '100');
+    assert.equal(url.searchParams.get('sortOrder'), 'Asc');
+    assert.equal(new Headers(init?.headers).get('Cookie'), '.ROBLOSECURITY=fixture-session');
+    const cursor = url.searchParams.get('cursor');
+    pages.push(cursor);
+    return cursor
+      ? new Response('{"data":[{"id":9223372036854775807,"name":"Disabled","description":"","enabled":false,"iconImageId":0,"displayIconImageId":9007199254740993,"awardingUniverse":{"id":123}}],"nextPageCursor":null}')
+      : Response.json({ data: [{ id: 42, name: 'Enabled', description: '', enabled: true, iconImageId: 43,
+        awardingUniverse: { id: 123 } }], nextPageCursor: 'next+=/page' });
+  } });
+  const result = await listBadges(http, '123', 'disabled');
+  assert.deepEqual(pages, [null, 'next+=/page']);
+  assert.equal(result.length, 1);
+  assert.equal(result[0]?.badgeId, '9223372036854775807');
+  assert.equal(result[0]?.displayIconImageId, '9007199254740993');
+  assert.equal(result[0]?.iconImageId, null);
+});
+
+test('badge detail can fetch a disabled badge without forwarding credentials', async () => {
+  const http = new HttpClient({ robloxCookie: 'fixture-session', apiKey: 'fixture-key', retries: 0, fetch: async (input, init) => {
+    assert.equal(String(input), 'https://badges.roblox.com/v1/badges/9007199254740993');
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.has('Cookie'), false);
+    assert.equal(headers.has('x-api-key'), false);
+    return new Response('{"id":9007199254740993,"name":"Test","description":"Example","enabled":false,"awardingUniverse":{"id":123}}');
+  } });
+  assert.equal((await getBadge(http, '9007199254740993')).enabled, false);
+  await assert.rejects(getBadge(http, '../123'), { code: 'ARGUMENT_ERROR' });
+});
+
+test('badge listing refuses repeated cursors, missing credentials, and other Cookie destinations', async () => {
+  const http = new HttpClient({ robloxCookie: 'fixture-session', intervalMs: 0, retries: 0,
+    fetch: async () => Response.json({ data: [], nextPageCursor: 'repeat' }) });
+  await assert.rejects(listBadges(http, '123'), { code: 'INVALID_RESPONSE' });
+  const offline = new HttpClient({ fetch: async () => assert.fail('Unexpected request') });
+  await assert.rejects(listBadges(offline, '123'), { code: 'AUTH_REQUIRED' });
+  await assert.rejects(http.request('https://badges.roblox.com/v1/universes/123/badges?limit=100&sortOrder=Asc&unrelated=1',
+    { cookieAuth: true }), { code: 'ARGUMENT_ERROR' });
+  await assert.rejects(http.request('https://badges.roblox.com/v1/badges/42', { cookieAuth: true }), { code: 'ARGUMENT_ERROR' });
 });

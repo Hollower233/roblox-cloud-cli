@@ -211,7 +211,8 @@
 
 ## 体验徽章
 
-- `src/badges/badges.ts` 实现免费额度查询和单枚徽章创建。CLI 为 `badge quota/create`（`src/cli/commands/badges.ts`），SDK 导出 `getFreeBadgeQuota` 和 `createBadge`。
+- `src/badges/badges.ts` 实现列表、详情、免费额度和单枚徽章创建。CLI 为 `badge list/get/quota/create`（`src/cli/commands/badges.ts`），SDK 导出 `listBadges`、`getBadge`、`getFreeBadgeQuota` 和 `createBadge`。
+- 列表使用 Roblox 会话并完整翻页，Roblox 仅对有体验管理权限的会话返回停用徽章。已知 ID 可免凭证查询详情。
 - 创建固定 `expectedCost=0`，使用通用权限 `legacy-universe.badge:manage-and-spend-robux`，Roblox 校验实际体验访问权。支持离线 `--dry-run`。写后回读，徽章与图标 ID 保留十进制字符串。CLI 回执位于 `badge-backups/`。未确认退出码 3，不自动重发。离线验证见 `tests/badges.test.ts`。
 
 ## 游戏活动
