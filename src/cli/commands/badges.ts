@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import { Option, type Command } from 'commander';
-import { createBadge, getBadge, getFreeBadgeQuota, listBadges, type BadgeStatusFilter } from '../../badges/badges.js';
+import { createBadge, getBadge, getFreeBadgeQuota, listBadges, parseBadgeId, setBadgeEnabled, type BadgeStatusFilter } from '../../badges/badges.js';
 import { HttpClient } from '../../transport/http-client.js';
 import type { CommandContext } from '../context.js';
 
 export function registerBadges(program: Command, context: CommandContext): void {
-  const badges = program.command('badge').description('List, inspect and create experience badges');
+  const badges = program.command('badge').description('List, inspect, create and change the status of experience badges');
   badges.command('list <game>').description('List badges visible to your Roblox session, including disabled badges for managers')
     .addOption(new Option('--status <status>', 'Filter by badge status').choices(['all', 'enabled', 'disabled']).default('all'))
     .action(async (game: string, options: { status: BadgeStatusFilter }) => {
@@ -15,6 +15,20 @@ export function registerBadges(program: Command, context: CommandContext): void 
     });
   badges.command('get <badge-id>').description('Read badge details, including a disabled badge with a known ID')
     .action(async (badgeId: string) => context.output(await getBadge(new HttpClient({ signal: context.signal }), badgeId)));
+  for (const action of ['enable', 'disable'] as const) {
+    const enabled = action === 'enable';
+    badges.command(action)
+      .argument('<badge-id>', 'Exact decimal badge ID', parseBadgeId)
+      .description(enabled ? 'Enable one existing badge' : 'Disable one existing badge')
+      .option('--dry-run', 'Read the current status and preview the change')
+      .action(async (badgeId: string, options: { dryRun?: boolean }) => {
+        if (options.dryRun) {
+          return context.receipt(await setBadgeEnabled(new HttpClient({ signal: context.signal }), badgeId, enabled, { dryRun: true }));
+        }
+        const { http, local } = await context.connection();
+        context.receipt(await local.locked(() => setBadgeEnabled(http, badgeId, enabled, { backupDirectory: join(local.home, 'badge-backups') })));
+      });
+  }
   badges.command('quota <game>').description('Read free badge slots remaining for the current UTC day')
     .action(async (game: string) => {
       const { universeId, http } = await context.universe(game, 'none');

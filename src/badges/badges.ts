@@ -6,6 +6,7 @@ import { AppError, errorInfo, id } from '../core/errors.js';
 import type { HttpClient } from '../transport/http-client.js';
 
 const badgeApi = 'https://badges.roblox.com/v1';
+const badgeCloudApi = 'https://apis.roblox.com/legacy-badges/v1';
 
 export interface CreateBadgeFields {
   name: string;
@@ -81,11 +82,16 @@ function badgeDetails(value: unknown, expected: { badgeId?: string; universeId?:
   };
 }
 
-/** Fetch one badge by ID, including disabled badges whose IDs are known. */
-export async function getBadge(http: HttpClient, badgeId: string): Promise<BadgeDetails> {
-  if (typeof badgeId !== 'string' || !/^[1-9]\d{0,18}$/.test(badgeId)) {
+export function parseBadgeId(value: string): string {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,18}$/.test(value)) {
     throw new AppError('ARGUMENT_ERROR', 'Expected a positive decimal badge ID.');
   }
+  return value;
+}
+
+/** Fetch one badge by ID, including disabled badges whose IDs are known. */
+export async function getBadge(http: HttpClient, badgeId: string): Promise<BadgeDetails> {
+  parseBadgeId(badgeId);
   const result = await http.request<{ text: string }>(`${badgeApi}/badges/${badgeId}`, { rawResponse: true });
   return badgeDetails(parseBadge(result.text), { badgeId });
 }
@@ -115,6 +121,47 @@ export async function listBadges(http: HttpClient, universe: string, status: Bad
   return [...badges.values()].filter(badge => status === 'all' || badge.enabled === (status === 'enabled'));
 }
 
+function readbackMayResolve(error: unknown): boolean {
+  return uncertain(error) || (error instanceof AppError && (error.httpStatus ?? 0) >= 500);
+}
+
+/** Change only the enabled flag and verify the resulting state by badge ID. */
+export async function setBadgeEnabled(http: HttpClient, badgeId: string, enabled: boolean,
+  options: WriteOptions = {}): Promise<WriteReceipt> {
+  if (typeof enabled !== 'boolean') throw new AppError('ARGUMENT_ERROR', 'Badge enabled state must be a boolean.');
+  const before = await getBadge(http, badgeId);
+  const url = `${badgeCloudApi}/badges/${before.badgeId}`;
+  const receipt: WriteReceipt = {
+    universeId: before.universeId, state: 'planned', request: { method: 'PATCH', url, body: { enabled } },
+    readback: { ...before },
+  };
+  if (options.dryRun) return receipt;
+  if (before.enabled === enabled) return { ...receipt, state: 'verified' };
+
+  receipt.backupPath = await backup(options.backupDirectory, before.universeId, receipt.request, before);
+  delete receipt.readback;
+  try {
+    const { status } = await http.request<{ status: number }>(url, { method: 'PATCH', auth: true, body: { enabled }, rawResponse: true });
+    receipt.response = { badgeId: before.badgeId, status };
+  } catch (error) {
+    if (!readbackMayResolve(error)) throw error;
+    receipt.error = errorInfo(error);
+  }
+  try {
+    const badge = await getBadge(http, before.badgeId);
+    receipt.readback = { ...badge };
+    if (badge.universeId !== before.universeId || badge.enabled !== enabled) {
+      throw new AppError('INVALID_RESPONSE', 'Roblox did not confirm the requested badge state on readback.');
+    }
+    receipt.state = 'verified';
+    delete receipt.error;
+  } catch (error) {
+    receipt.state = 'unverified';
+    receipt.error ??= errorInfo(error);
+  }
+  return saveWriteReceipt(receipt);
+}
+
 /** Create one badge using a free slot. The expected price is always zero. */
 export async function createBadge(http: HttpClient, universe: string, fields: CreateBadgeFields,
   options: WriteOptions = {}): Promise<BadgeCreationReceipt> {
@@ -130,7 +177,7 @@ export async function createBadge(http: HttpClient, universe: string, fields: Cr
 
   const path = resolve(fields.image);
   const { bytes, format, width, height } = await readAssetUploadImage(path);
-  const url = `https://apis.roblox.com/legacy-badges/v1/universes/${universeId}/badges`;
+  const url = `${badgeCloudApi}/universes/${universeId}/badges`;
   const fieldsToSend = { name, description, paymentSourceType: 1, expectedCost: 0, isActive: enabled };
   const receipt: BadgeCreationReceipt = {
     universeId, state: 'planned',
@@ -165,9 +212,7 @@ export async function createBadge(http: HttpClient, universe: string, fields: Cr
     }
     receipt.state = 'verified';
   } catch (error) {
-    const httpStatus = error instanceof AppError ? error.httpStatus : undefined;
-    const ambiguous = uncertain(error) || (httpStatus !== undefined && httpStatus >= 500);
-    if (!receipt.badgeId && !ambiguous) throw error;
+    if (!receipt.badgeId && !readbackMayResolve(error)) throw error;
     receipt.state = 'unverified';
     receipt.error = errorInfo(error);
   }

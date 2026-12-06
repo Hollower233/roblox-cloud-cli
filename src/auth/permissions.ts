@@ -76,6 +76,8 @@ const features: PermissionFeature[] = [
     ['Roblox 不为此权限提供单体验范围，实际体验访问权由 Roblox 校验。创建请求固定预期费用为 0 Robux。badge quota 为公开只读查询。']),
   feature('badge-read', '查询体验徽章和徽章详情', ['badge list', 'badge get', 'badge quota'], [],
     ['badge list 使用 Roblox 会话。Roblox 仅对有管理权限的会话返回停用徽章。badge get 和 badge quota 可免凭证查询。']),
+  feature('badge-status', '启用或停用已创建的徽章', ['badge enable', 'badge disable'], ['legacy-universe.badge:write'],
+    ['Roblox 不为此权限提供单体验范围。命令只修改启用状态，实际访问权由 Roblox 校验。']),
   feature('events-write', '创建、修改与删除游戏活动', ['events create', 'events update', 'events delete'], ['universe.event:read', 'universe.event:write'], ['修改、删除前读取原值；创建与修改后回读。不包含旧版更新通知。']),
   feature('events-image', '上传活动图片', ['events upload-image'], ['asset:read', 'asset:write'], ['图片属于指定用户或群组；返回 mediaId 用于 --thumbnail，不代表审核通过或显示正常。']),
   feature('events-image-read', '查询活动图片上传操作', ['events image-operation'], ['asset:read']),

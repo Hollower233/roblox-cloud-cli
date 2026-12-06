@@ -967,6 +967,8 @@ npm run build; npm run test:live:devproducts
 rbx badge list <game>
 rbx badge list <game> --status disabled
 rbx badge get <badge-id>
+rbx badge enable <badge-id> --dry-run
+rbx badge disable <badge-id>
 rbx badge quota <game>
 rbx badge create <game> --name "First Win" --description "Win a round" --image .\badge.png --dry-run
 rbx badge create <game> --name "First Win" --image .\badge.png
@@ -975,9 +977,10 @@ rbx auth check --for badge-create
 
 - `<game>` 支持 Universe ID 或本地托管游戏名称。免费额度按 UTC 天计算，可免凭证查询。创建使用 Open Cloud Key，权限为 `legacy-universe.badge:manage-and-spend-robux`。Roblox 不为此权限提供单体验范围，实际体验访问权由 Roblox 校验。
 - `badge list` 使用 `rbx auth cookie set` 保存的 Roblox 会话读取完整分页，再按 `--status all|enabled|disabled` 筛选。Roblox 仅对有该体验管理权限的会话返回停用徽章。默认 `all` 返回会话可见的全部徽章。 `badge get` 可免凭证按已知 ID 查询停用徽章，支持十进制字符串 ID。
+- `badge enable/disable` 按 Badge ID 读取当前状态，只更新 `enabled`，使用 Open Cloud 权限 `legacy-universe.badge:write`。已经处于目标状态时跳过 PATCH。 `--dry-run` 可免凭证预览当前状态和计划。正式提交前备份原配置，写后按 ID 核对。
 - 创建支持 PNG/JPEG 图标、可选简介和 `--disabled`。默认启用。离线 `--dry-run` 校验名称、简介和图片。正式创建先查剩余免费额度，并固定提交 `expectedCost=0`，额度用完或费用变化时由 Roblox 拒绝收费请求。
 - CLI 在应用数据目录的 `badge-backups/` 保存写前计划和成功或未确认的回执。回读核对徽章 ID、所属体验、名称、简介、启用状态和图标引用。回读未确认或写入结果不明时退出码为 3，保留已取得的徽章 ID，不重发 POST。图标审核与前台显示需另行确认。
-- SDK 导出 `createBadge`、`getBadge`、`listBadges` 和 `getFreeBadgeQuota`。SDK 创建接受 `dryRun` 和可选的 `backupDirectory`。离线验证见 `tests/badges.test.ts`。
+- SDK 导出 `createBadge`、`getBadge`、`listBadges`、`getFreeBadgeQuota` 和 `setBadgeEnabled`。创建及状态修改接受 `dryRun` 和可选的 `backupDirectory`。离线验证见 `tests/badges.test.ts`。
 
 ## 游戏活动（Events）
 

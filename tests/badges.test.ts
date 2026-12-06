@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import sharp from 'sharp';
-import { createBadge, getBadge, getFreeBadgeQuota, HttpClient, listBadges, permissionFeatures } from '../src/index.js';
+import { createBadge, getBadge, getFreeBadgeQuota, HttpClient, listBadges, permissionFeatures, setBadgeEnabled } from '../src/index.js';
 
 async function fixture(t: TestContext) {
   const backupDirectory = await mkdtemp(join(tmpdir(), 'rbx-badge-'));
@@ -153,4 +153,60 @@ test('badge listing refuses repeated cursors, missing credentials, and other Coo
   await assert.rejects(http.request('https://badges.roblox.com/v1/universes/123/badges?limit=100&sortOrder=Asc&unrelated=1',
     { cookieAuth: true }), { code: 'ARGUMENT_ERROR' });
   await assert.rejects(http.request('https://badges.roblox.com/v1/badges/42', { cookieAuth: true }), { code: 'ARGUMENT_ERROR' });
+});
+
+test('enable and disable patch only the requested flag, preserve the exact ID and verify the readback', async t => {
+  const { backupDirectory } = await fixture(t);
+  const badgeId = '9007199254740993';
+  let enabled = false;
+  const calls: string[] = [];
+  const http = new HttpClient({ apiKey: 'fixture-key', intervalMs: 0, retries: 0, fetch: async (input, init) => {
+    const headers = new Headers(init?.headers);
+    calls.push(init?.method ?? '');
+    if (init?.method === 'PATCH') {
+      assert.equal(String(input), `https://apis.roblox.com/legacy-badges/v1/badges/${badgeId}`);
+      assert.equal(headers.get('x-api-key'), 'fixture-key');
+      assert.deepEqual(JSON.parse(String(init.body)), { enabled: !enabled });
+      enabled = !enabled;
+      return new Response(null, { status: 204 });
+    }
+    assert.equal(String(input), `https://badges.roblox.com/v1/badges/${badgeId}`);
+    assert.equal(headers.has('x-api-key'), false);
+    return new Response(`{"id":${badgeId},"name":"Test","description":"","enabled":${enabled},"awardingUniverse":{"id":123}}`);
+  } });
+  const preview = await setBadgeEnabled(http, badgeId, true, { dryRun: true, backupDirectory });
+  assert.equal(preview.state, 'planned');
+  assert.equal(preview.readback?.enabled, false);
+  assert.equal(preview.backupPath, undefined);
+  const noop = await setBadgeEnabled(http, badgeId, false, { backupDirectory });
+  assert.equal(noop.state, 'verified');
+  assert.equal(noop.backupPath, undefined);
+  assert.deepEqual(calls.splice(0), ['GET', 'GET']);
+
+  for (const desired of [true, false]) {
+    const result = await setBadgeEnabled(http, badgeId, desired, { backupDirectory });
+    assert.equal(result.state, 'verified');
+    assert.equal(result.readback?.enabled, desired);
+    assert.equal(result.response?.badgeId, badgeId);
+    assert.equal(JSON.parse(await readFile(result.backupPath!, 'utf8')).before.enabled, !desired);
+    assert.equal(JSON.parse(await readFile(`${result.backupPath}.result.json`, 'utf8')).state, 'verified');
+  }
+  assert.deepEqual(calls, ['GET', 'PATCH', 'GET', 'GET', 'PATCH', 'GET']);
+  assert.equal(permissionFeatures('badge-status')[0]?.requirements[0]?.scope, 'legacy-universe.badge:write');
+});
+
+test('status updates preserve uncertain results without retrying PATCH', async () => {
+  let attempts = 0;
+  const http = new HttpClient({ apiKey: 'fixture-key', intervalMs: 0, fetch: async (_input, init) => {
+    if (init?.method === 'PATCH') {
+      attempts++;
+      throw new Error('The connection was lost');
+    }
+    return Response.json({ id: 42, name: 'Test', description: '', enabled: true, awardingUniverse: { id: 123 } });
+  } });
+  const result = await setBadgeEnabled(http, '42', false);
+  assert.equal(attempts, 1);
+  assert.equal(result.state, 'unverified');
+  assert.equal(result.error?.code, 'NETWORK_ERROR');
+  assert.equal(result.readback?.enabled, true);
 });
