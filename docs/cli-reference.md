@@ -935,6 +935,20 @@ npm run build; npm run test:live:devproducts
 
 它在开发宇宙验证完整翻页、改价并还原、新建、复用的两步确认（无确认码/错误码/过期码均不写入）。开发者产品无法删除，脚本最多保留一个 `ZZ CLI Test …` 商品（下架状态），后续运行复用它；结束时还原所有原商品价格。
 
+## 体验徽章
+
+```powershell
+rbx badge quota <game>
+rbx badge create <game> --name "First Win" --description "Win a round" --image .\badge.png --dry-run
+rbx badge create <game> --name "First Win" --image .\badge.png
+rbx auth check --for badge-create
+```
+
+- `<game>` 支持 Universe ID 或本地托管游戏名称。免费额度按 UTC 天计算，可免凭证查询。创建使用 Open Cloud Key，权限为 `legacy-universe.badge:manage-and-spend-robux`。Roblox 不为此权限提供单体验范围，实际体验访问权由 Roblox 校验。
+- 创建支持 PNG/JPEG 图标、可选简介和 `--disabled`。默认启用。离线 `--dry-run` 校验名称、简介和图片。正式创建先查剩余免费额度，并固定提交 `expectedCost=0`，额度用完或费用变化时由 Roblox 拒绝收费请求。
+- CLI 在应用数据目录的 `badge-backups/` 保存写前计划和成功或未确认的回执。回读核对徽章 ID、所属体验、名称、简介、启用状态和图标引用。回读未确认或写入结果不明时退出码为 3，保留已取得的徽章 ID，不重发 POST。图标审核与前台显示需另行确认。
+- SDK 导出 `createBadge` 和 `getFreeBadgeQuota`。SDK 创建接受 `dryRun` 和可选的 `backupDirectory`。离线验证见 `tests/badges.test.ts`。
+
 ## 游戏活动（Events）
 
 管理 Creator Dashboard「活动与更新」中的活动，支持名称、副标题、说明、类别、起止时间、进入 Place、公开／私人可见性和图片。不包含页面链接到的旧版更新通知。使用官方 [Game Events API（Experimental）](https://create.roblox.com/docs/cloud/reference/features/virtual-events.md)，无需 Cookie 或 Studio。图片通过 [Assets API](https://create.roblox.com/docs/cloud/guides/usage-assets) 单独上传后绑定。

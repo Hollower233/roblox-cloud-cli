@@ -8,6 +8,7 @@ import { registerPlaces } from './commands/places.js';
 import { registerStudioRelease } from './commands/studio-release.js';
 import { registerStudioScreenshot } from './commands/studio-screenshot.js';
 import { registerEvents } from './commands/events.js';
+import { registerBadges } from './commands/badges.js';
 import { registerGames } from './commands/games.js';
 import { registerDeveloperProducts } from './commands/devproducts.js';
 import { registerSubscriptions } from './commands/subscriptions.js';
@@ -523,6 +524,7 @@ icon.command('countdown <universeId> [folder]')
 registerConfigs(program, cloudContext);
 registerPlaces(program, cloudContext);
 registerEvents(program, cloudContext);
+registerBadges(program, cloudContext);
 registerDeveloperProducts(program, cloudContext);
 registerSubscriptions(program, cloudContext);
 registerExperiments(program, cloudContext);

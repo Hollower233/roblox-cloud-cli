@@ -89,6 +89,7 @@ export type { ActionResult, ActionState, PlannedAction, DeveloperProductSyncOpti
 export { parseRecordRows } from './localization/lua-table.js';
 export type { RecordRow, RecordValue } from './localization/lua-table.js';
 export { GameEvents, eventCategories, eventId, eventTime, validateEventFields } from './events/events.js';
+export { createBadge, getFreeBadgeQuota, type CreateBadgeFields, type BadgeCreationReceipt } from './badges/badges.js';
 export type { GameEvent, EventFields, CreateEventFields, EventCategory, EventListOptions } from './events/events.js';
 export { uploadEventImage, getEventImageOperation } from './events/images.js';
 export type { EventImageOptions } from './events/images.js';

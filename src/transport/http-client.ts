@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError } from '../core/errors.js';
 import { validateRobloxCookie } from '../auth/credentials.js';
 
-const hosts = new Set(['apis.roblox.com', 'games.roblox.com', 'groups.roblox.com', 'users.roblox.com', 'develop.roblox.com','locale.roblox.com', 'gameinternationalization.roblox.com', 'itemconfiguration.roblox.com']);
+const hosts = new Set(['apis.roblox.com', 'games.roblox.com', 'groups.roblox.com', 'users.roblox.com', 'develop.roblox.com','locale.roblox.com', 'gameinternationalization.roblox.com', 'itemconfiguration.roblox.com', 'badges.roblox.com']);
 export interface HttpOptions {
   apiKey?: string; robloxCookie?: string; fetch?: typeof fetch; intervalMs?: number; timeoutMs?: number;
   retries?: number; signal?: AbortSignal; sleep?: (ms: number) => Promise<void>;

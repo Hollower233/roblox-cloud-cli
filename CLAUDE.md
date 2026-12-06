@@ -201,6 +201,11 @@
 - 发布：`src/studio/publish.ts`，显式 `--universe` 与 `--place <ids...>`，串行发布 Edit 会话当前内容。目标可以是源 Place，且必须属于源 Universe。选中 Root 时最后发布。按目标日志及并行云端版本回读确认，Studio 结束并恢复源会话后才能继续。单目标默认 300 秒，逐项返回状态和版本。无自动重发。权限 `studio-publish`；真实保存或发布需用户明确要求。
 - 离线验证：`tests/place-versions.test.ts`、`tests/studio-release.test.ts`。
 
+## 体验徽章
+
+- `src/badges/badges.ts` 实现免费额度查询和单枚徽章创建。CLI 为 `badge quota/create`（`src/cli/commands/badges.ts`），SDK 导出 `getFreeBadgeQuota` 和 `createBadge`。
+- 创建固定 `expectedCost=0`，使用通用权限 `legacy-universe.badge:manage-and-spend-robux`，Roblox 校验实际体验访问权。支持离线 `--dry-run`。写后回读，徽章与图标 ID 保留十进制字符串。CLI 回执位于 `badge-backups/`。未确认退出码 3，不自动重发。离线验证见 `tests/badges.test.ts`。
+
 ## 游戏活动
 
 - 活动模型、校验、分页与写入回读：`src/events/events.ts`；图片上传与异步操作查询：`src/events/images.ts`；结果持久化：`src/events/receipts.ts`。
