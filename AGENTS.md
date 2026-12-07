@@ -27,6 +27,12 @@
 - Studio Internal 补丁定位链与更新后维护见 [Internal 补丁维护](docs/studio-internal.md)。
 - CI：`.github/workflows/ci.yml`。
 
+## Windows CLI 分发
+
+- 推送 `main` 后由 `.github/workflows/windows-release.yml` 编译并发布 `rbx-build-<编号>`；Windows 升级冒烟测试独立运行，不阻塞发布。
+- `scripts/windows/install-rbx.mjs` 初始化当前用户安装和登录启动入口，每小时从 GitHub Releases 检查更新。SHA-256 核对、运行时依赖安装与启动检查均成功后切换版本。旧版目录保留给已启动的命令。
+- 安装目录：`%LOCALAPPDATA%/roblox-cloud-cli-install`；业务凭证继续使用原应用数据目录。升级冒烟测试：`scripts/windows/upgrade-smoke.mjs`。
+
 ## API Key 权限诊断
 
 - 功能权限清单与差异检查：`src/auth/permissions.ts`；完整 Key 检查：`RobloxApi.inspectKey()`，保留资源范围且不拒绝禁用／过期状态；`identity()` 继续拒绝无效状态。

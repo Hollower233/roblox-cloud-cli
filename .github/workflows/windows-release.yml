@@ -1,0 +1,63 @@
+name: Windows CLI release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-cli-release
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: ./scripts/windows/package-rbx.ps1 -Build $env:GITHUB_RUN_NUMBER -Commit $env:GITHUB_SHA -OutFile release/rbx-windows.zip
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "rbx-build-$env:GITHUB_RUN_NUMBER"
+          $draft = & gh release view $tag --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -eq 0 -and $draft -eq 'false') { exit 0 }
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --target $env:GITHUB_SHA --draft --title "rbx build $env:GITHUB_RUN_NUMBER" --notes "Windows CLI build from $env:GITHUB_SHA."
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $tag release/rbx-windows.zip scripts/windows/install-rbx.mjs --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $head = & gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($head -ne $env:GITHUB_SHA) {
+            Write-Host 'A newer main commit will publish its own Windows build.'
+            exit 0
+          }
+          gh release edit $tag --draft=false --latest
+          exit $LASTEXITCODE
+
+  upgrade-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          ./scripts/windows/package-rbx.ps1 -Build 1 -Commit $env:GITHUB_SHA -OutFile upgrade-test/old.zip
+          ./scripts/windows/package-rbx.ps1 -Build 2 -Commit $env:GITHUB_SHA -OutFile upgrade-test/new.zip
+          node --test scripts/windows/upgrade-smoke.mjs

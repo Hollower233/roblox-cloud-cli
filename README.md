@@ -21,7 +21,14 @@
 
 ## ⚡ 快速开始
 
-需要 Node.js 22.13+。在仓库目录运行：
+需要 Node.js 22.13+（推荐 24）。
+
+Windows 用户可以从 [GitHub Releases](https://github.com/Hollower233/roblox-cloud-cli/releases/latest)
+下载 `install-rbx.mjs`，在下载目录运行一次 `node install-rbx.mjs`。安装后打开新终端运行
+`rbx --version`，版本号会带 `+build.<编号>`。后台更新器在登录 Windows 时自动启动，
+每小时检查更新。之前使用 `npm link` 的用户可在 [安装说明](docs/cli-reference.md#安装与启动) 查看迁移命令。
+
+从源码开发，或使用 macOS/Linux 时，在仓库目录运行：
 
 ```sh
 npm ci

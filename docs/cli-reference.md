@@ -4,7 +4,32 @@
 
 ## 安装与启动
 
-需要 Node.js 22.13+（推荐 24）。在仓库目录执行：
+需要 Node.js 22.13+（推荐 24）。
+
+### Windows 安装与自动更新
+
+从 [GitHub Releases](https://github.com/Hollower233/roblox-cloud-cli/releases/latest)
+下载 `install-rbx.mjs`。如果之前通过 `npm link` 安装，先运行
+`npm unlink -g @hollower233/roblox-cloud-cli`，移除旧的全局入口。
+然后在下载目录运行：
+
+```powershell
+node install-rbx.mjs
+```
+
+打开新终端后运行 `rbx --version`，版本应带 `+build.<编号>`。如果旧终端宿主仍使用原来的 PATH，
+重开终端应用或重新登录 Windows 即可。Cookie、Key 和游戏目录继续使用原来的应用数据目录。
+
+安装程序创建当前用户的启动快捷方式，并立即启动后台更新器。它会在登录时启动，每小时检查一次
+GitHub Releases。更新时验证 ZIP 的 SHA-256，使用 npm 安装运行时依赖，启动检查成功后才切换版本。
+下载或安装失败时继续用旧版，随后自动重试。已启动的命令继续使用原来的版本目录。
+安装和错误日志位于 `%LOCALAPPDATA%\roblox-cloud-cli-install`，旧版本目录会保留。
+要停止自动更新，可在资源管理器中打开 `shell:startup`，移除
+`Roblox Cloud CLI Update` 快捷方式。当前更新器会在下次检查时退出。
+
+### 源码安装
+
+在仓库目录执行：
 
 ```sh
 npm ci
