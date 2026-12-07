@@ -23,6 +23,17 @@ node install-rbx.mjs
 安装程序创建当前用户的启动快捷方式，并立即启动后台更新器。它会在登录时启动，每小时检查一次
 GitHub Releases。更新时验证 ZIP 的 SHA-256，使用 npm 安装运行时依赖，启动检查成功后才切换版本。
 下载或安装失败时继续用旧版，随后自动重试。已启动的命令继续使用原来的版本目录。
+
+```powershell
+rbx update --check
+rbx update
+```
+
+`rbx update --check` 立即查询 GitHub 并显示本机和远端的构建编号，只读版本信息。
+`rbx update` 立即检查并安装可用新版，下一条 `rbx` 命令使用新版本。
+两个命令都支持 `--json`，适用于通过 Windows 安装器安装的 CLI。仍使用 `rbx-build-1` 的用户可以先等后台更新，
+或从发布页重新下载并运行安装器。
+
 安装和错误日志位于 `%LOCALAPPDATA%\roblox-cloud-cli-install`，旧版本目录会保留。
 要停止自动更新，可在资源管理器中打开 `shell:startup`，移除
 `Roblox Cloud CLI Update` 快捷方式。当前更新器会在下次检查时退出。

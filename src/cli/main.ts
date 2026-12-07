@@ -11,6 +11,7 @@ import { registerStudioScreenshot } from './commands/studio-screenshot.js';
 import { registerEvents } from './commands/events.js';
 import { registerBadges } from './commands/badges.js';
 import { registerGames } from './commands/games.js';
+import { registerUpdate } from './commands/update.js';
 import { registerDeveloperProducts } from './commands/devproducts.js';
 import { registerSubscriptions } from './commands/subscriptions.js';
 import { registerExperiments } from './commands/experiments.js';
@@ -232,6 +233,7 @@ auth.command('clear').description('Remove the saved key; retain local catalogs')
 
 const universe = program.command('universe').description('Discover, refresh and inspect local game catalogs');
 registerGames(program, { store, json, signal: abort.signal });
+registerUpdate(program, json, abort.signal);
 async function mutate(mode: 'scan' | 'refresh' | 'add', universeId?: string): Promise<void> {
   if (universeId) id(universeId);
   const local = store(), client = api(await commandKey(local, { universeId })), identity = await client.identity();

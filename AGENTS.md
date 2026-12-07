@@ -32,6 +32,7 @@
 - 推送 `main` 后由 `.github/workflows/windows-release.yml` 编译并发布 `rbx-build-<编号>`；Windows 升级冒烟测试独立运行，不阻塞发布。
 - `scripts/windows/install-rbx.mjs` 初始化当前用户安装和登录启动入口，每小时从 GitHub Releases 检查更新。SHA-256 核对、运行时依赖安装与启动检查均成功后切换版本。旧版目录保留给已启动的命令。
 - 安装目录：`%LOCALAPPDATA%/roblox-cloud-cli-install`；业务凭证继续使用原应用数据目录。升级冒烟测试：`scripts/windows/upgrade-smoke.mjs`。
+- Windows 安装包支持 `rbx update` 立即更新和 `rbx update --check` 只读版本查询，注册在 `src/cli/commands/update.ts`，复用同一个更新器。
 
 ## API Key 权限诊断
 

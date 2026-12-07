@@ -11,7 +11,7 @@ $archive = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPa
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('rbx-package-' + [guid]::NewGuid())
 [IO.Directory]::CreateDirectory($stage) | Out-Null
 try {
-    foreach ($path in @('dist', 'package.json', 'package-lock.json', 'scripts/windows/rbx-launcher.cjs')) {
+    foreach ($path in @('dist', 'package.json', 'package-lock.json', 'scripts/windows/rbx-launcher.cjs', 'scripts/windows/install-rbx.mjs')) {
         Copy-Item -LiteralPath (Join-Path $repo $path) -Destination $stage -Recurse
     }
     @{ build = $Build; commit = $Commit } | ConvertTo-Json -Compress |

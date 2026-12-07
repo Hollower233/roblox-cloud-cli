@@ -55,31 +55,55 @@ async function currentBuild(root) {
   }
 }
 
-async function request(url, fetchRelease) {
+async function request(url, fetchRelease, signal) {
+  const timeout = AbortSignal.timeout(90_000);
   const response = await fetchRelease(url, {
     headers: { 'User-Agent': 'roblox-cloud-cli-updater' },
-    signal: AbortSignal.timeout(90_000),
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
   if (!response.ok) throw new Error(`GitHub request failed with HTTP ${response.status}.`);
   return response;
 }
 
-export async function installLatest(root, fetchRelease = fetch) {
+async function latestRelease(fetchRelease, signal) {
+  const release = await (await request(`https://api.github.com/repos/${repository}/releases/latest`, fetchRelease, signal)).json();
+  const match = /^rbx-build-([1-9]\d*)$/.exec(release.tag_name);
+  if (!match) throw new Error('Unrecognized rbx release tag.');
+  const build = Number(match[1]);
+  if (!Number.isSafeInteger(build)) throw new Error('Invalid release build number.');
+  return { build, tag: release.tag_name, assets: release.assets };
+}
+
+function archiveDigest(release) {
+  const asset = release.assets?.find((entry) => entry.name === archiveName && entry.state === 'uploaded');
+  const digest = /^sha256:([0-9a-f]{64})$/i.exec(asset?.digest);
+  if (!digest) throw new Error('The Windows archive is missing its SHA-256 digest.');
+  return digest[1].toLowerCase();
+}
+
+export async function checkLatest(root, fetchRelease = fetch, signal) {
+  const release = await latestRelease(fetchRelease, signal);
+  const installed = await currentBuild(root);
+  if (release.build > installed) {
+    archiveDigest(release);
+    return { status: 'update_available', currentBuild: installed, latestBuild: release.build };
+  }
+  return { status: 'up_to_date', currentBuild: installed, latestBuild: release.build };
+}
+
+export async function installLatest(root, fetchRelease = fetch, signal) {
   await mkdir(root, { recursive: true });
   return withLock(root, 'install', async () => {
-    const release = await (await request(`https://api.github.com/repos/${repository}/releases/latest`, fetchRelease)).json();
-    const match = /^rbx-build-([1-9]\d*)$/.exec(release.tag_name);
-    if (!match) throw new Error('Unrecognized rbx release tag.');
-    const build = Number(match[1]);
-    if (!Number.isSafeInteger(build)) throw new Error('Invalid release build number.');
-    if (build <= await currentBuild(root)) return;
-
-    const asset = release.assets?.find((entry) => entry.name === archiveName && entry.state === 'uploaded');
-    const digest = /^sha256:([0-9a-f]{64})$/i.exec(asset?.digest);
-    if (!digest) throw new Error('The Windows archive is missing its SHA-256 digest.');
-    const url = `https://github.com/${repository}/releases/download/${release.tag_name}/${archiveName}`;
-    const bytes = Buffer.from(await (await request(url, fetchRelease)).arrayBuffer());
-    if (createHash('sha256').update(bytes).digest('hex') !== digest[1].toLowerCase()) {
+    const release = await latestRelease(fetchRelease, signal);
+    const build = release.build;
+    const previousBuild = await currentBuild(root);
+    if (build <= previousBuild) {
+      return { status: 'up_to_date', currentBuild: previousBuild, latestBuild: build };
+    }
+    const digest = archiveDigest(release);
+    const url = `https://github.com/${repository}/releases/download/${release.tag}/${archiveName}`;
+    const bytes = Buffer.from(await (await request(url, fetchRelease, signal)).arrayBuffer());
+    if (createHash('sha256').update(bytes).digest('hex') !== digest) {
       throw new Error('The rbx update archive failed SHA-256 verification.');
     }
 
@@ -110,8 +134,9 @@ export async function installLatest(root, fetchRelease = fetch) {
 
       const pointer = join(stage, 'current');
       await writeFile(pointer, String(build));
+      signal?.throwIfAborted();
       await rename(pointer, join(root, 'current'));
-      return build;
+      return { status: 'updated', previousBuild, currentBuild: build, latestBuild: build };
     } finally {
       await rm(stage, { recursive: true, force: true });
     }
